@@ -195,6 +195,14 @@ public sealed partial class AirAlarmSystem : EntitySystem
 
     private void OnDeviceListUpdate(EntityUid uid, AirAlarmComponent component, DeviceListUpdateEvent args)
     {
+        // oheligs-mapping-tricks: begin pre-mapinit air alarm editor
+        if (LifeStage(uid) < EntityLifeStage.MapInitialized)
+        {
+            UpdateUI(uid, component);
+            return;
+        }
+        // oheligs-mapping-tricks: end pre-mapinit air alarm editor
+
         var query = GetEntityQuery<DeviceNetworkComponent>();
         foreach (var device in args.OldDevices)
         {
@@ -244,6 +252,7 @@ public sealed partial class AirAlarmSystem : EntitySystem
 
     private void OnMapInit(EntityUid uid, AirAlarmComponent comp, MapInitEvent args)
     {
+        ForceCloseAllInterfaces(uid); // oheligs-mapping-tricks: close the mapping editor at mapinit
         // for mapped linked air alarms, start with high so when it changes for the first time it goes from high to low
         // without this the output would suddenly get sent a low signal after nothing which is bad
         _deviceLink.SendSignal(uid, GetPort(comp), true);
@@ -258,6 +267,14 @@ public sealed partial class AirAlarmSystem : EntitySystem
     {
         if (!args.Complex)
             return;
+
+        // oheligs-mapping-tricks: begin pre-mapinit air alarm editor
+        if (LifeStage(uid) < EntityLifeStage.MapInitialized)
+        {
+            OpenMappingInterface(uid, component, args.User);
+            return;
+        }
+        // oheligs-mapping-tricks: end pre-mapinit air alarm editor
 
         if (TryComp<WiresPanelComponent>(uid, out var panel) && panel.Open)
         {
@@ -276,6 +293,15 @@ public sealed partial class AirAlarmSystem : EntitySystem
 
     private void OnResyncAll(EntityUid uid, AirAlarmComponent component, AirAlarmResyncAllDevicesMessage args)
     {
+        // oheligs-mapping-tricks: begin pre-mapinit air alarm editor
+        if (LifeStage(uid) < EntityLifeStage.MapInitialized)
+        {
+            if (CanEditMapping(args.Actor))
+                UpdateUI(uid, component);
+            return;
+        }
+        // oheligs-mapping-tricks: end pre-mapinit air alarm editor
+
         if (!AccessCheck(uid, args.Actor, component))
         {
             return;
@@ -291,6 +317,20 @@ public sealed partial class AirAlarmSystem : EntitySystem
 
     private void OnUpdateAlarmMode(EntityUid uid, AirAlarmComponent component, AirAlarmUpdateAlarmModeMessage args)
     {
+        // oheligs-mapping-tricks: begin pre-mapinit air alarm editor
+        if (LifeStage(uid) < EntityLifeStage.MapInitialized)
+        {
+            if (CanEditMapping(args.Actor) && Enum.IsDefined(args.Mode))
+            {
+                component.CurrentMode = args.Mode;
+                _adminLogger.Add(LogType.AtmosDeviceSetting, LogImpact.Medium,
+                    $"{ToPrettyString(args.Actor)} changed mapped {ToPrettyString(uid)} mode to {args.Mode}");
+                UpdateUI(uid, component);
+            }
+            return;
+        }
+        // oheligs-mapping-tricks: end pre-mapinit air alarm editor
+
         if (AccessCheck(uid, args.Actor, component))
         {
             var addr = string.Empty;
@@ -310,6 +350,11 @@ public sealed partial class AirAlarmSystem : EntitySystem
 
     private void OnUpdateAutoMode(EntityUid uid, AirAlarmComponent component, AirAlarmUpdateAutoModeMessage args)
     {
+        // oheligs-mapping-tricks: begin pre-mapinit air alarm editor
+        if (LifeStage(uid) < EntityLifeStage.MapInitialized && !CanEditMapping(args.Actor))
+            return;
+        // oheligs-mapping-tricks: end pre-mapinit air alarm editor
+
         component.AutoMode = args.Enabled;
 
         _adminLogger.Add(LogType.AtmosDeviceSetting, LogImpact.Medium, $"{ToPrettyString(args.Actor)} changed {ToPrettyString(uid)} auto mode to {args.Enabled}");
@@ -318,6 +363,15 @@ public sealed partial class AirAlarmSystem : EntitySystem
 
     private void OnUpdateThreshold(EntityUid uid, AirAlarmComponent component, AirAlarmUpdateAlarmThresholdMessage args)
     {
+        // oheligs-mapping-tricks: begin pre-mapinit air alarm editor
+        if (LifeStage(uid) < EntityLifeStage.MapInitialized)
+        {
+            if (CanEditMapping(args.Actor))
+                SetMappingThreshold(uid, component, args);
+            return;
+        }
+        // oheligs-mapping-tricks: end pre-mapinit air alarm editor
+
         if (AccessCheck(uid, args.Actor, component))
         {
             if (args.Gas != null)
@@ -335,6 +389,11 @@ public sealed partial class AirAlarmSystem : EntitySystem
 
     private void OnUpdateDeviceData(EntityUid uid, AirAlarmComponent component, AirAlarmUpdateDeviceDataMessage args)
     {
+        // oheligs-mapping-tricks: begin pre-mapinit air alarm editor
+        if (LifeStage(uid) < EntityLifeStage.MapInitialized)
+            return;
+        // oheligs-mapping-tricks: end pre-mapinit air alarm editor
+
         if (AccessCheck(uid, args.Actor, component)
             && _deviceList.ExistsInDeviceList(uid, args.Address))
         {
@@ -350,6 +409,15 @@ public sealed partial class AirAlarmSystem : EntitySystem
 
     private void OnCopyDeviceData(EntityUid uid, AirAlarmComponent component, AirAlarmCopyDeviceDataMessage args)
     {
+        // oheligs-mapping-tricks: begin pre-mapinit air alarm editor
+        if (LifeStage(uid) < EntityLifeStage.MapInitialized)
+        {
+            if (CanEditMapping(args.Actor) && args.Data is AtmosSensorData sensorData)
+                CopyMappingThresholds(uid, component, sensorData, args.Actor);
+            return;
+        }
+        // oheligs-mapping-tricks: end pre-mapinit air alarm editor
+
         if (!AccessCheck(uid, args.Actor, component))
         {
            UpdateUI(uid, component);
@@ -649,6 +717,14 @@ public sealed partial class AirAlarmSystem : EntitySystem
         {
             return;
         }
+
+        // oheligs-mapping-tricks: begin pre-mapinit air alarm editor
+        if (LifeStage(uid) < EntityLifeStage.MapInitialized)
+        {
+            UpdateMappingUI(uid, alarm);
+            return;
+        }
+        // oheligs-mapping-tricks: end pre-mapinit air alarm editor
 
         var pressure = CalculatePressureAverage(alarm);
         var temperature = CalculateTemperatureAverage(alarm);

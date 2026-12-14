@@ -13,6 +13,7 @@ public sealed partial class ThresholdBoundControl : BoxContainer
     // over directly setting Modified(Value/LastValue)
     // when working with the FloatSpinBox
     private float _value;
+    private bool _updating; // oheligs-mapping-tricks: distinguish UI refreshes from edits
 
     // convenience thing for getting multiplied values
     // and also setting value to a usable value
@@ -33,13 +34,21 @@ public sealed partial class ThresholdBoundControl : BoxContainer
         _value = value;
         if (!CSpinner.HasKeyboardFocus())
         {
+            // oheligs-mapping-tricks: begin suppressing edits during UI refresh
+            _updating = true;
             CSpinner.Value = ScaledValue;
+            _updating = false;
+            // oheligs-mapping-tricks: end suppressing edits during UI refresh
         }
     }
 
     public void SetEnabled(bool enabled)
     {
+        // oheligs-mapping-tricks: begin suppressing edits during UI refresh
+        _updating = true;
         CBoundEnabled.Pressed = enabled;
+        _updating = false;
+        // oheligs-mapping-tricks: end suppressing edits during UI refresh
 
         if (enabled)
         {
@@ -80,6 +89,11 @@ public sealed partial class ThresholdBoundControl : BoxContainer
 
     private void SpinnerValueChanged(FloatSpinBox.FloatSpinBoxEventArgs args)
     {
+        // oheligs-mapping-tricks: begin suppressing edits during UI refresh
+        if (_updating)
+            return;
+        // oheligs-mapping-tricks: end suppressing edits during UI refresh
+
         // ensure that the value in the spinbox is transformed
         ScaledValue = args.Value;
         // set the value in the scope above
@@ -89,6 +103,11 @@ public sealed partial class ThresholdBoundControl : BoxContainer
 
     private void CheckboxToggled(BaseButton.ButtonToggledEventArgs args)
     {
+        // oheligs-mapping-tricks: begin suppressing edits during UI refresh
+        if (_updating)
+            return;
+        // oheligs-mapping-tricks: end suppressing edits during UI refresh
+
         OnBoundEnabled!(args.Pressed);
         OnValidBoundChanged!.Invoke();
     }

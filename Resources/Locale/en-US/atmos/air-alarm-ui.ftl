@@ -3,6 +3,10 @@
 ## Window
 
 air-alarm-ui-title = Air Alarm
+# oheligs-mapping-tricks: pre-mapinit air alarm editor strings
+air-alarm-ui-mapping-verb = Edit mapped air alarm settings
+air-alarm-ui-mapping-notice = Mapping mode: link sensors first. Save the map to keep changes; saving closes this window. The selected mode does not configure vents on initialization; auto mode can also change it.
+# oheligs-mapping-tricks: end pre-mapinit air alarm editor strings
 
 air-alarm-ui-access-denied = Insufficient access!
 

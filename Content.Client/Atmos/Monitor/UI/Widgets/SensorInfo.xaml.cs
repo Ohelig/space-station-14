@@ -20,6 +20,10 @@ public sealed partial class SensorInfo : BoxContainer
     public Action<string, AtmosMonitorThresholdType, AtmosAlarmThreshold, Gas?>? OnThresholdUpdate;
     public event Action<AtmosSensorData>? SensorDataCopied;
     private string _address;
+    // oheligs-mapping-tricks: begin pre-mapinit air alarm editor
+    private AtmosSensorData _data;
+    private readonly bool _mapping;
+    // oheligs-mapping-tricks: end pre-mapinit air alarm editor
 
     // Starlight-start: Air alarm buttons for enabling/disabling all thresholds
     private Button _enableAll => CEnableAll;
@@ -31,7 +35,7 @@ public sealed partial class SensorInfo : BoxContainer
     private Dictionary<Gas, RichTextLabel> _gasLabels = new();
     private Button _copySettings => CCopySettings;
 
-    public SensorInfo(AtmosSensorData data, string address)
+    public SensorInfo(AtmosSensorData data, string address, bool mapping = false) // oheligs-mapping-tricks: mapping state
     {
         IoCManager.InjectDependencies(this);
         var atmosphereSystem = _entMan.System<SharedAtmosphereSystem>();
@@ -39,8 +43,15 @@ public sealed partial class SensorInfo : BoxContainer
         RobustXamlLoader.Load(this);
 
         _address = address;
+        // oheligs-mapping-tricks: begin pre-mapinit air alarm editor
+        _data = data;
+        _mapping = mapping;
 
-        SensorAddress.Title = Loc.GetString("air-alarm-ui-window-listing-title", ("address", _address), ("state", data.AlarmState));
+        SensorAddress.Title = mapping ? _address : Loc.GetString("air-alarm-ui-window-listing-title", ("address", _address), ("state", data.AlarmState));
+        AlarmStateLabel.Visible = !mapping;
+        PressureLabel.Visible = !mapping;
+        TemperatureLabel.Visible = !mapping;
+        // oheligs-mapping-tricks: end pre-mapinit air alarm editor
 
         AlarmStateLabel.SetMarkup(Loc.GetString("air-alarm-ui-window-alarm-state-indicator",
                     ("color", AirAlarmWindow.ColorForAlarm(data.AlarmState)),
@@ -62,7 +73,8 @@ public sealed partial class SensorInfo : BoxContainer
             ProtoId<GasPrototype> gasProtoId = atmosphereSystem.GetGas(gas);
             var gasName = _prototypeManager.Index(gasProtoId).Name;
 
-            label.SetMarkup(Loc.GetString("air-alarm-ui-gases-indicator",
+            // oheligs-mapping-tricks: show gas names without live readings while mapping
+            label.SetMarkup(mapping ? Loc.GetString(gasName) : Loc.GetString("air-alarm-ui-gases-indicator",
                 ("gas", Loc.GetString(gasName)),
                 ("color", AirAlarmWindow.ColorForThreshold(fractionGas, data.GasThresholds[gas])),
                 ("amount", $"{amount:0.####}"),
@@ -101,7 +113,7 @@ public sealed partial class SensorInfo : BoxContainer
 
         _copySettings.OnPressed += _ =>
         {
-            SensorDataCopied?.Invoke(data);
+            SensorDataCopied?.Invoke(_data); // oheligs-mapping-tricks: copy the latest sensor data
         };
 
         // Starlight-start: Air alarm buttons for enabling/disabling all thresholds
@@ -124,10 +136,11 @@ public sealed partial class SensorInfo : BoxContainer
 
     public void ChangeData(AtmosSensorData data)
     {
+        _data = data; // oheligs-mapping-tricks: retain the latest data for copying
         IoCManager.InjectDependencies(this);
         var atmosphereSystem = _entMan.System<SharedAtmosphereSystem>();
 
-        SensorAddress.Title = Loc.GetString("air-alarm-ui-window-listing-title", ("address", _address), ("state", data.AlarmState));
+        SensorAddress.Title = _mapping ? _address : Loc.GetString("air-alarm-ui-window-listing-title", ("address", _address), ("state", data.AlarmState)); // oheligs-mapping-tricks: mapping state
 
         AlarmStateLabel.SetMarkup(Loc.GetString("air-alarm-ui-window-alarm-state-indicator",
                     ("color", AirAlarmWindow.ColorForAlarm(data.AlarmState)),
@@ -153,15 +166,18 @@ public sealed partial class SensorInfo : BoxContainer
             ProtoId<GasPrototype> gasProtoId = atmosphereSystem.GetGas(gas);
             var gasName = _prototypeManager.Index(gasProtoId).Name;
 
-            label.SetMarkup(Loc.GetString("air-alarm-ui-gases-indicator",
+            // oheligs-mapping-tricks: show gas names without live readings while mapping
+            label.SetMarkup(_mapping ? Loc.GetString(gasName) : Loc.GetString("air-alarm-ui-gases-indicator",
                 ("gas", Loc.GetString(gasName)),
                 ("color", AirAlarmWindow.ColorForThreshold(fractionGas, data.GasThresholds[gas])),
                 ("amount", $"{amount:0.####}"),
                 ("percentage", $"{(100 * fractionGas):0.##}")));
         }
 
-        _pressureThreshold.UpdateThresholdData(data.PressureThreshold, data.Pressure);
-        _temperatureThreshold.UpdateThresholdData(data.TemperatureThreshold, data.Temperature);
+        // oheligs-mapping-tricks: begin suppressing live threshold warnings while mapping
+        _pressureThreshold.UpdateThresholdData(data.PressureThreshold, data.Pressure, !_mapping);
+        _temperatureThreshold.UpdateThresholdData(data.TemperatureThreshold, data.Temperature, !_mapping);
+        // oheligs-mapping-tricks: end suppressing live threshold warnings while mapping
         foreach (var (gas, control) in _gasThresholds)
         {
             if (!data.GasThresholds.TryGetValue(gas, out var threshold))
@@ -169,7 +185,7 @@ public sealed partial class SensorInfo : BoxContainer
                 continue;
             }
 
-            control.UpdateThresholdData(threshold, data.Gases[gas] / data.TotalMoles);
+            control.UpdateThresholdData(threshold, data.Gases[gas] / data.TotalMoles, !_mapping); // oheligs-mapping-tricks: mapping state
         }
     }
 

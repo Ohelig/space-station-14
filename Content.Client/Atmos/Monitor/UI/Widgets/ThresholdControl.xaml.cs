@@ -117,9 +117,14 @@ public sealed partial class ThresholdControl : BoxContainer
         return Loc.GetString($"air-alarm-ui-thresholds-{boundType}");
     }
 
-    public void UpdateThresholdData(AtmosAlarmThreshold threshold, float currentAmount)
+    public void UpdateThresholdData(AtmosAlarmThreshold threshold, float currentAmount, bool showCurrent = true) // oheligs-mapping-tricks: mapping state
     {
+        _threshold = threshold; // oheligs-mapping-tricks: retain the latest threshold for edits
         threshold.CheckThreshold(currentAmount, out var alarm, out var bound);
+        // oheligs-mapping-tricks: begin pre-mapinit air alarm editor
+        if (!showCurrent)
+            alarm = AtmosAlarmType.Normal;
+        // oheligs-mapping-tricks: end pre-mapinit air alarm editor
 
         var upperDangerState = AtmosAlarmType.Normal;
         var lowerDangerState = AtmosAlarmType.Normal;

@@ -1,3 +1,4 @@
+using System.Linq; // oheligs-mapping-tricks: pre-mapinit air alarm editor
 using Content.Client.Atmos.Monitor.UI.Widgets;
 using Content.Client.Message;
 using Content.Client.Stylesheets.Palette;
@@ -44,6 +45,7 @@ public sealed partial class AirAlarmWindow : FancyWindow
     private OptionButton _modes => CModeButton;
 
     private CheckBox _autoMode => AutoModeCheckBox;
+    private bool _mapping; // oheligs-mapping-tricks: pre-mapinit air alarm editor
 
     public AirAlarmWindow()
     {
@@ -97,6 +99,19 @@ public sealed partial class AirAlarmWindow : FancyWindow
 
     public void UpdateState(AirAlarmUIState state)
     {
+        // oheligs-mapping-tricks: begin pre-mapinit air alarm editor
+        if (_mapping != state.Mapping)
+        {
+            _mapping = state.Mapping;
+            _tabContainer.SetTabVisible(0, !_mapping);
+            _tabContainer.SetTabVisible(1, !_mapping);
+            if (_mapping)
+                _tabContainer.CurrentTab = 2;
+        }
+
+        CMappingNotice.Visible = _mapping;
+        CMeasurements.Visible = !_mapping;
+        // oheligs-mapping-tricks: end pre-mapinit air alarm editor
         _address.SetMarkup(state.Address);
         _deviceTotal.SetMarkup($"{state.DeviceCount}");
         _pressure.SetMarkup(Loc.GetString("air-alarm-ui-window-pressure", ("pressure", $"{state.PressureAverage:0.##}")));
@@ -106,6 +121,20 @@ public sealed partial class AirAlarmWindow : FancyWindow
                     ("state", state.AlarmType)));
         UpdateModeSelector(state.Mode);
         UpdateAutoMode(state.AutoMode);
+        // oheligs-mapping-tricks: begin pre-mapinit air alarm editor
+        if (_mapping)
+        {
+            var addresses = state.DeviceData.Select(item => item.Item1).ToHashSet();
+            foreach (var (address, control) in _sensors.ToArray())
+            {
+                if (addresses.Contains(address))
+                    continue;
+
+                CSensorContainer.RemoveChild(control);
+                _sensors.Remove(address);
+            }
+        }
+        // oheligs-mapping-tricks: end pre-mapinit air alarm editor
         foreach (var (addr, dev) in state.DeviceData)
         {
             UpdateDeviceData(addr, dev);
@@ -161,7 +190,7 @@ public sealed partial class AirAlarmWindow : FancyWindow
             case AtmosSensorData sensor:
                 if (!_sensors.TryGetValue(addr, out var sensorControl))
                 {
-                    var control = new SensorInfo(sensor, addr);
+                    var control = new SensorInfo(sensor, addr, _mapping); // oheligs-mapping-tricks: pre-mapinit editor
                     control.OnThresholdUpdate += AtmosAlarmThresholdChanged;
                     control.SensorDataCopied += AtmosDeviceDataCopied;
                     _sensors.Add(addr, control);
