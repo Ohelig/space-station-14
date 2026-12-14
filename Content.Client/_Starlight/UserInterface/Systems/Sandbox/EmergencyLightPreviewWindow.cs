@@ -27,6 +27,12 @@ public sealed class EmergencyLightPreviewWindow : DefaultWindow
             Pressed = preview.NormalLightsPowered,
         };
 
+        var backupPowered = new CheckBox
+        {
+            Text = Loc.GetString("sandbox-emergency-preview-backup-powered"),
+            Pressed = preview.BackupLightsPowered,
+        };
+
         var alert = new OptionButton();
         foreach (var preset in EmergencyLightPreviewSystem.AlertPresets)
         {
@@ -41,6 +47,7 @@ public sealed class EmergencyLightPreviewWindow : DefaultWindow
 
         enabled.OnToggled += args => preview.SetEnabled(args.Pressed);
         powered.OnToggled += args => preview.SetNormalLightsPowered(args.Pressed);
+        backupPowered.OnToggled += args => preview.SetBackupLightsPowered(args.Pressed);
 
         var box = new BoxContainer
         {
@@ -52,6 +59,7 @@ public sealed class EmergencyLightPreviewWindow : DefaultWindow
         box.AddChild(new Label { Text = Loc.GetString("sandbox-emergency-preview-alert-level") });
         box.AddChild(alert);
         box.AddChild(powered);
+        box.AddChild(backupPowered);
         box.AddChild(new Label
         {
             Text = Loc.GetString("sandbox-emergency-preview-hint"),

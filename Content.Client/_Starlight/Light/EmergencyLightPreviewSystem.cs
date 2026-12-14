@@ -1,5 +1,6 @@
 using Content.Client.Light.Components;
 using Content.Client.Light.Visualizers;
+using Content.Shared._Starlight.Light.BackupLight;
 using Content.Shared.Light;
 using Content.Shared.Light.Components;
 using Robust.Client.GameObjects;
@@ -52,6 +53,7 @@ public sealed class EmergencyLightPreviewSystem : EntitySystem
     public bool Enabled { get; private set; }
     public int AlertIndex { get; private set; }
     public bool NormalLightsPowered { get; private set; } = true;
+    public bool BackupLightsPowered { get; private set; } = true;
 
     public override void Initialize()
     {
@@ -86,6 +88,12 @@ public sealed class EmergencyLightPreviewSystem : EntitySystem
     public void SetNormalLightsPowered(bool powered)
     {
         NormalLightsPowered = powered;
+        Refresh();
+    }
+
+    public void SetBackupLightsPowered(bool powered)
+    {
+        BackupLightsPowered = powered;
         Refresh();
     }
 
@@ -149,6 +157,9 @@ public sealed class EmergencyLightPreviewSystem : EntitySystem
     private (bool On, Color Color) GetEmergencyState()
     {
         var preset = AlertPresets[AlertIndex];
+
+        if (!NormalLightsPowered && !BackupLightsPowered)
+            return (false, preset.ForceEnable ? preset.Color : Color.Red);
 
         if (preset.ForceEnable)
             return (true, preset.Color);
@@ -230,25 +241,32 @@ public sealed class EmergencyLightPreviewSystem : EntitySystem
             _savedNormal[uid] = new SavedNormal(
                 light.Enabled,
                 light.Energy,
-                hasGlow && glowLayer!.Visible);
+                light.Radius,
+                light.Color,
+                hasGlow && glowLayer!.Visible,
+                hasGlow ? glowLayer!.Color : Color.White);
         }
 
         var saved = _savedNormal[uid];
         var multiplier = AlertPresets[AlertIndex].DimMultiplier ?? 1f;
+        var backup = CompOrNull<BackupLightComponent>(uid);
 
         // Nothing has power before mapinit and bulbs aren't spawned yet, so ignore real state and
         // treat every fixture as having a working bulb.
-        var lit = NormalLightsPowered && multiplier > 0f;
+        var onBackup = !NormalLightsPowered && BackupLightsPowered && backup != null && multiplier > 0f;
+        var lit = NormalLightsPowered ? multiplier > 0f : onBackup;
+        var color = onBackup ? backup!.Color : saved.LightColor;
 
         _pointLight.SetEnabled(uid, lit, light);
-        _pointLight.SetEnergy(uid, saved.Energy * (NormalLightsPowered ? multiplier : 1f), light);
+        _pointLight.SetColor(uid, color, light);
+        _pointLight.SetEnergy(uid, saved.Energy * (onBackup ? backup!.EnergyMultiplier : NormalLightsPowered ? multiplier : 1f), light);
+        _pointLight.SetRadius(uid, saved.Radius * (onBackup ? backup!.RadiusMultiplier : 1f), light);
 
         if (hasGlow)
         {
             _sprite.LayerSetVisible(ent, PoweredLightLayers.Glow, lit);
-            _sprite.LayerSetColor(ent, PoweredLightLayers.Glow, light.Color);
+            _sprite.LayerSetColor(ent, PoweredLightLayers.Glow, color);
         }
-
     }
 
     private void RestoreNormal(EntityUid uid)
@@ -260,13 +278,18 @@ public sealed class EmergencyLightPreviewSystem : EntitySystem
         {
             _pointLight.SetEnabled(uid, saved.LightEnabled, light);
             _pointLight.SetEnergy(uid, saved.Energy, light);
+            _pointLight.SetRadius(uid, saved.Radius, light);
+            _pointLight.SetColor(uid, saved.LightColor, light);
         }
 
         if (TryComp<SpriteComponent>(uid, out var sprite))
         {
             var ent = (uid, sprite);
             if (_sprite.LayerExists(ent, PoweredLightLayers.Glow))
+            {
                 _sprite.LayerSetVisible(ent, PoweredLightLayers.Glow, saved.GlowVisible);
+                _sprite.LayerSetColor(ent, PoweredLightLayers.Glow, saved.GlowColor);
+            }
         }
     }
 
@@ -274,5 +297,6 @@ public sealed class EmergencyLightPreviewSystem : EntitySystem
 
     private readonly record struct SavedEmergency(bool LightEnabled, Color LightColor, Color SpriteColor);
 
-    private readonly record struct SavedNormal(bool LightEnabled, float Energy, bool GlowVisible);
+    private readonly record struct SavedNormal(
+        bool LightEnabled, float Energy, float Radius, Color LightColor, bool GlowVisible, Color GlowColor);
 }
