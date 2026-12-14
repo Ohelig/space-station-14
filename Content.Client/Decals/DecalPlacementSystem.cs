@@ -9,6 +9,8 @@ using Robust.Client.Graphics;
 using Robust.Client.Input;
 using Robust.Shared.Input;
 using Robust.Shared.Input.Binding;
+using Robust.Shared.Map;
+using Robust.Shared.Map.Components;
 using Robust.Shared.Prototypes;
 
 namespace Content.Client.Decals;
@@ -32,18 +34,27 @@ public sealed partial class DecalPlacementSystem : EntitySystem
     private Color _decalColor = Color.White;
     private Angle _decalAngle = Angle.Zero;
     private bool _snap;
+    // oheligs-mapping-tricks: decal fine snap (1/32 tile) and decal inspector ("Decal Info" button).
+    // Merge hint: changes are spread through this file (_fineSnap, _inspecting, GetActiveDecal tuple, UpdateDecalInfo
+    // overload, SnapToGrid). If upstream changes GetActiveDecal's tuple, update DecalPlacementOverlay and the crayon overlay too.
+    private bool _fineSnap;
     private int _zIndex;
     private bool _cleanable;
 
     private bool _active;
     private bool _placing;
     private bool _erasing;
+    private bool _inspecting;
+    private int _infoRequestId;
 
-    public (DecalPrototype? Decal, bool Snap, Angle Angle, Color Color) GetActiveDecal()
+    public event Action<NetCoordinates?>? InspectionLocationSelected;
+    public event Action<DecalInfoResponseEvent>? DecalInfoReceived;
+
+    public (DecalPrototype? Decal, bool Snap, bool FineSnap, Angle Angle, Color Color) GetActiveDecal()
     {
-        return _active && _decalId != null ?
-            (_protoMan.Index<DecalPrototype>(_decalId), _snap, _decalAngle, _decalColor) :
-            (null, false, Angle.Zero, Color.Wheat);
+        return _active && !_inspecting && _decalId != null ?
+            (_protoMan.Index<DecalPrototype>(_decalId), _snap, _fineSnap, _decalAngle, _decalColor) :
+            (null, false, false, Angle.Zero, Color.Wheat);
     }
 
     public override void Initialize()
@@ -54,10 +65,20 @@ public sealed partial class DecalPlacementSystem : EntitySystem
         CommandBinds.Builder.Bind(EngineKeyFunctions.EditorPlaceObject, new PointerStateInputCmdHandler(
             (session, coords, uid) =>
             {
-                if (!_active || _placing || _decalId == null)
+                if (!_active || _placing || (!_inspecting && _decalId == null))
                     return false;
 
                 _placing = true;
+
+                if (_inspecting)
+                {
+                    _inspecting = false;
+                    InspectionLocationSelected?.Invoke(GetNetCoordinates(coords));
+                    return true;
+                }
+
+                if (_decalId == null)
+                    return false;
 
                 if (_snap)
                 {
@@ -66,6 +87,10 @@ public sealed partial class DecalPlacementSystem : EntitySystem
                         (float) (MathF.Round(coords.Y - 0.5f, MidpointRounding.AwayFromZero) + 0.5)
                     );
                     coords = coords.WithPosition(newPos);
+                }
+                else if (_fineSnap && _transform.GetGrid(coords) is { } gridUid && TryComp<MapGridComponent>(gridUid, out var grid))
+                {
+                    coords = coords.WithPosition(SnapToGrid(coords.Position, grid.TileSize / 32f));
                 }
 
                 coords = coords.Offset(new Vector2(-0.5f, -0.5f));
@@ -94,6 +119,13 @@ public sealed partial class DecalPlacementSystem : EntitySystem
 
                 _erasing = true;
 
+                if (_inspecting)
+                {
+                    _inspecting = false;
+                    InspectionLocationSelected?.Invoke(null);
+                    return true;
+                }
+
                 RaiseNetworkEvent(new RequestDecalRemovalEvent(GetNetCoordinates(coords)));
 
                 return true;
@@ -108,6 +140,18 @@ public sealed partial class DecalPlacementSystem : EntitySystem
 
         SubscribeLocalEvent<FillActionSlotEvent>(OnFillSlot);
         SubscribeLocalEvent<PlaceDecalActionEvent>(OnPlaceDecalAction);
+        SubscribeNetworkEvent<DecalInfoResponseEvent>(OnDecalInfoResponse);
+    }
+
+    private void OnDecalInfoResponse(DecalInfoResponseEvent ev) => DecalInfoReceived?.Invoke(ev);
+
+    public void SetInspecting(bool inspecting) => _inspecting = inspecting;
+
+    public int RequestDecalInfo(NetCoordinates coordinates, DecalInfoOperation operation, uint decalId = 0, bool cleanable = false)
+    {
+        var id = ++_infoRequestId;
+        RaiseNetworkEvent(new RequestDecalInfoEvent(id, coordinates, operation, decalId, cleanable));
+        return id;
     }
 
     private void OnPlaceDecalAction(PlaceDecalActionEvent args)
@@ -127,6 +171,10 @@ public sealed partial class DecalPlacementSystem : EntitySystem
                 (float) (MathF.Round(args.Target.Y - 0.5f, MidpointRounding.AwayFromZero) + 0.5)
             );
             args.Target = args.Target.WithPosition(newPos);
+        }
+        else if (args.FineSnap && _transform.GetGrid(args.Target) is { } gridUid && TryComp<MapGridComponent>(gridUid, out var grid))
+        {
+            args.Target = args.Target.WithPosition(SnapToGrid(args.Target.Position, grid.TileSize / 32f));
         }
 
         args.Target = args.Target.Offset(new Vector2(-0.5f, -0.5f));
@@ -152,6 +200,7 @@ public sealed partial class DecalPlacementSystem : EntitySystem
             Color = _decalColor,
             Rotation = _decalAngle.Degrees,
             Snap = _snap,
+            FineSnap = _fineSnap,
             ZIndex = _zIndex,
             Cleanable = _cleanable,
         };
@@ -178,17 +227,33 @@ public sealed partial class DecalPlacementSystem : EntitySystem
 
     public void UpdateDecalInfo(string id, Color color, float rotation, bool snap, int zIndex, bool cleanable)
     {
+        UpdateDecalInfo(id, color, rotation, snap, zIndex, cleanable, false);
+    }
+
+    public void UpdateDecalInfo(string id, Color color, float rotation, bool snap, int zIndex, bool cleanable, bool fineSnap)
+    {
         _decalId = id;
         _decalColor = color;
         _decalAngle = Angle.FromDegrees(rotation);
         _snap = snap;
+        _fineSnap = fineSnap;
         _zIndex = zIndex;
         _cleanable = cleanable;
+    }
+
+    private static Vector2 SnapToGrid(Vector2 position, float step)
+    {
+        return new Vector2(
+            MathF.Round(position.X / step, MidpointRounding.AwayFromZero) * step,
+            MathF.Round(position.Y / step, MidpointRounding.AwayFromZero) * step
+        );
     }
 
     public void SetActive(bool active)
     {
         _active = active;
+        if (!active)
+            _inspecting = false;
         if (_active)
             _inputManager.Contexts.SetActiveContext("editor");
         else

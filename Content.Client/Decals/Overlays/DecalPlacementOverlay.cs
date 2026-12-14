@@ -22,6 +22,8 @@ public partial class DecalPlacementOverlay : Overlay
 
     protected DecalPrototype? decal;
     protected bool snap;
+    // oheligs-mapping-tricks: fine snap preview; mirrors DecalPlacementSystem.SnapToGrid. Keep the two in sync.
+    protected bool fineSnap;
     protected Angle rotation;
     protected Color? color;
 
@@ -37,7 +39,7 @@ public partial class DecalPlacementOverlay : Overlay
 
     protected virtual void LoadDecal()
     {
-        (decal, snap, rotation, color) = _placement.GetActiveDecal();
+        (decal, snap, fineSnap, rotation, color) = _placement.GetActiveDecal();
     }
 
     protected override void Draw(in OverlayDrawArgs args)
@@ -70,6 +72,14 @@ public partial class DecalPlacementOverlay : Overlay
         if (snap)
         {
             localPos = localPos.Floored() + grid.TileSizeHalfVector;
+        }
+        else if (fineSnap)
+        {
+            var step = grid.TileSize / 32f;
+            localPos = new Vector2(
+                MathF.Round(localPos.X / step, MidpointRounding.AwayFromZero) * step,
+                MathF.Round(localPos.Y / step, MidpointRounding.AwayFromZero) * step
+            );
         }
 
         // Nothing uses snap cardinals so probably don't need preview?

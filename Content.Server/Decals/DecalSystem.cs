@@ -113,6 +113,7 @@ namespace Content.Server.Decals
 
             SubscribeNetworkEvent<RequestDecalPlacementEvent>(OnDecalPlacementRequest);
             SubscribeNetworkEvent<RequestDecalRemovalEvent>(OnDecalRemovalRequest);
+            SubscribeNetworkEvent<RequestDecalInfoEvent>(OnDecalInfoRequest); // oheligs-mapping-tricks: decal inspector, handler below
             SubscribeLocalEvent<PostGridSplitEvent>(OnGridSplit);
 
             Subs.CVar(_conf, CVars.NetPVS, OnPvsToggle, true);
@@ -372,6 +373,74 @@ namespace Content.Server.Decals
 
                 RemoveDecal(gridId.Value, decalId);
             }
+        }
+
+        // oheligs-mapping-tricks: decal inspector. Admin (Spawn flag) only; inspects, deletes or toggles cleanable on decals near a point.
+        // Merge hint: self-contained; if upstream renames RemoveDecal/SetDecalCleanable/GetDecalsInRange, adapt the calls here.
+        private void OnDecalInfoRequest(RequestDecalInfoEvent ev, EntitySessionEventArgs eventArgs)
+        {
+            if (eventArgs.SenderSession is not { } session)
+                return;
+
+            void Reply(DecalInfoStatus status, Dictionary<uint, Decal> decals)
+                => RaiseNetworkEvent(new DecalInfoResponseEvent(ev.RequestId, status, decals), session.Channel);
+
+            if (!_adminManager.HasAdminFlag(session, AdminFlags.Spawn))
+            {
+                Reply(DecalInfoStatus.NoPermission, new());
+                return;
+            }
+
+            var coordinates = GetCoordinates(ev.Coordinates);
+            if (!coordinates.IsValid(EntityManager) || _transform.GetGrid(coordinates) is not { } gridId)
+            {
+                Reply(DecalInfoStatus.InvalidLocation, new());
+                return;
+            }
+
+            var decals = GetDecalsInRange(gridId, coordinates.Position);
+            if (ev.Operation is DecalInfoOperation.Delete or DecalInfoOperation.SetCleanable)
+            {
+                Decal? selected = null;
+                foreach (var (id, decal) in decals)
+                {
+                    if (id == ev.DecalId)
+                    {
+                        selected = decal;
+                        break;
+                    }
+                }
+
+                if (selected == null)
+                {
+                    Reply(DecalInfoStatus.DecalNotFound, new());
+                    return;
+                }
+
+                var changed = ev.Operation == DecalInfoOperation.Delete
+                    ? RemoveDecal(gridId, ev.DecalId)
+                    : SetDecalCleanable(gridId, ev.DecalId, ev.Cleanable);
+                if (!changed)
+                {
+                    Reply(DecalInfoStatus.DecalNotFound, new());
+                    return;
+                }
+
+                _adminLogger.Add(LogType.CrayonDraw, LogImpact.Low,
+                    $"{session.Name} {(ev.Operation == DecalInfoOperation.Delete ? "removed" : $"set cleanable to {ev.Cleanable} on")} a {selected.Color} {selected.Id} at {ev.Coordinates}");
+                decals = GetDecalsInRange(gridId, coordinates.Position);
+            }
+            else if (ev.Operation != DecalInfoOperation.Inspect)
+            {
+                Reply(DecalInfoStatus.InvalidLocation, new());
+                return;
+            }
+
+            var result = new Dictionary<uint, Decal>();
+            foreach (var (id, decal) in decals)
+                result.Add(id, decal);
+
+            Reply(DecalInfoStatus.Success, result);
         }
 
         // Starlight Start

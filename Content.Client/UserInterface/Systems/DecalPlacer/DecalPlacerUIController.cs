@@ -34,6 +34,7 @@ public sealed partial class DecalPlacerUIController : UIController, IOnStateExit
     {
         if (_window == null)
             return;
+        _window.Close(); // oheligs-mapping-tricks: close first so the decal window detaches its inspector events and info window.
         _window.Dispose();
         _window = null;
     }

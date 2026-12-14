@@ -18,6 +18,9 @@ public sealed partial class PlaceDecalActionEvent : WorldTargetActionEvent
     public bool Snap;
 
     [DataField]
+    public bool FineSnap; // oheligs-mapping-tricks: 1/32 tile snap, see DecalPlacementSystem
+
+    [DataField]
     public int ZIndex;
 
     [DataField]

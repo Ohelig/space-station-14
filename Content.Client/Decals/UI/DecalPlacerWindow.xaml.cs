@@ -7,6 +7,7 @@ using Robust.Client.Graphics;
 using Robust.Client.UserInterface.Controls;
 using Robust.Client.UserInterface.CustomControls;
 using Robust.Client.UserInterface.XAML;
+using Robust.Shared.Map;
 using Robust.Shared.Prototypes;
 using static Robust.Client.UserInterface.Controls.BaseButton;
 
@@ -24,12 +25,17 @@ public sealed partial class DecalPlacerWindow : DefaultWindow
     public FloatSpinBox RotationSpinBox;
 
     private PaletteColorPicker? _picker;
+    // oheligs-mapping-tricks: decal inspector window state and fine snap (mutually exclusive with Snap To Tile).
+    // Merge hint: changes are spread through this file; the new DecalInfoWindow.cs holds the inspector UI.
+    private DecalInfoWindow? _infoWindow;
+    private bool _inspecting;
 
     private SortedDictionary<string, Texture>? _decals;
     private string? _selected;
     private Color _color = Color.White;
     private bool _useColor;
     private bool _snap;
+    private bool _fineSnap;
     private float _rotation;
     private bool _cleanable;
     private int _zIndex;
@@ -101,6 +107,21 @@ public sealed partial class DecalPlacerWindow : DefaultWindow
         EnableSnap.OnToggled += args =>
         {
             _snap = args.Pressed;
+            if (_snap && _fineSnap)
+            {
+                _fineSnap = false;
+                EnableFineSnap.Pressed = false;
+            }
+            UpdateDecalPlacementInfo();
+        };
+        EnableFineSnap.OnToggled += args =>
+        {
+            _fineSnap = args.Pressed;
+            if (_fineSnap && _snap)
+            {
+                _snap = false;
+                EnableSnap.Pressed = false;
+            }
             UpdateDecalPlacementInfo();
         };
         EnableCleanable.OnToggled += args =>
@@ -113,6 +134,32 @@ public sealed partial class DecalPlacerWindow : DefaultWindow
             _zIndex = args.Value;
             UpdateDecalPlacementInfo();
         };
+        DecalInfoButton.OnPressed += _ =>
+        {
+            _inspecting = !_inspecting;
+            _decalPlacementSystem.SetInspecting(_inspecting);
+            UpdateInfoButton();
+        };
+    }
+
+    private void UpdateInfoButton()
+    {
+        DecalInfoButton.Text = Loc.GetString(_inspecting ? "decal-placer-window-info-select" : "decal-placer-window-info");
+    }
+
+    private void OnInspectionLocationSelected(NetCoordinates? coordinates)
+    {
+        _inspecting = false;
+        UpdateInfoButton();
+        if (coordinates is not { } location)
+            return;
+
+        if (_infoWindow == null || _infoWindow.Disposed)
+            _infoWindow = new DecalInfoWindow(_decalPlacementSystem);
+
+        if (!_infoWindow.IsOpen)
+            _infoWindow.OpenCentered();
+        _infoWindow.Inspect(location);
     }
 
     private void OnColorPicked(Color color)
@@ -128,7 +175,7 @@ public sealed partial class DecalPlacerWindow : DefaultWindow
             return;
 
         var color = _useColor ? _color : Color.White;
-        _decalPlacementSystem.UpdateDecalInfo(_selected, color, _rotation, _snap, _zIndex, _cleanable);
+        _decalPlacementSystem.UpdateDecalInfo(_selected, color, _rotation, _snap, _zIndex, _cleanable, _fineSnap);
     }
 
     private void RefreshList()
@@ -189,9 +236,11 @@ public sealed partial class DecalPlacerWindow : DefaultWindow
             EnableCleanable.Pressed = decal.DefaultCleanable;
             EnableColor.Pressed = decal.DefaultCustomColor;
             EnableSnap.Pressed = decal.DefaultSnap;
+            EnableFineSnap.Pressed = false;
             _cleanable = decal.DefaultCleanable;
             _useColor = decal.DefaultCustomColor;
             _snap = decal.DefaultSnap;
+            _fineSnap = false;
         }
         UpdateDecalPlacementInfo();
         RefreshList();
@@ -213,10 +262,15 @@ public sealed partial class DecalPlacerWindow : DefaultWindow
     {
         base.Opened();
         _decalPlacementSystem.SetActive(true);
+        _decalPlacementSystem.InspectionLocationSelected += OnInspectionLocationSelected;
     }
 
     public override void Close()
     {
+        _decalPlacementSystem.InspectionLocationSelected -= OnInspectionLocationSelected;
+        _infoWindow?.Close();
+        _inspecting = false;
+        UpdateInfoButton();
         base.Close();
         _decalPlacementSystem.SetActive(false);
     }

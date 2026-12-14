@@ -52,6 +52,7 @@ public sealed partial class CrayonDecalGhostOverlay : DecalPlacementOverlay
     {
         decal = _decalPrototype;
         snap = false;
+        fineSnap = false; // oheligs-mapping-tricks: required by the extra DecalPlacementOverlay field.
         rotation = _rotation;
         color = _color;
     }

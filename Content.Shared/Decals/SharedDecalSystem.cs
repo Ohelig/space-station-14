@@ -148,4 +148,49 @@ namespace Content.Shared.Decals
             Coordinates = coordinates;
         }
     }
+
+    // oheligs-mapping-tricks: decal inspector network messages (request/response), handled by the server DecalSystem.OnDecalInfoRequest.
+    // Merge hint: pure additions at the end of this file; keep them together.
+    [Serializable, NetSerializable]
+    public enum DecalInfoOperation : byte
+    {
+        Inspect,
+        Delete,
+        SetCleanable,
+    }
+
+    [Serializable, NetSerializable]
+    public sealed class RequestDecalInfoEvent(
+        int requestId,
+        NetCoordinates coordinates,
+        DecalInfoOperation operation,
+        uint decalId = 0,
+        bool cleanable = false) : EntityEventArgs
+    {
+        public int RequestId = requestId;
+        public NetCoordinates Coordinates = coordinates;
+        public DecalInfoOperation Operation = operation;
+        public uint DecalId = decalId;
+        public bool Cleanable = cleanable;
+    }
+
+    [Serializable, NetSerializable]
+    public enum DecalInfoStatus : byte
+    {
+        Success,
+        NoPermission,
+        InvalidLocation,
+        DecalNotFound,
+    }
+
+    [Serializable, NetSerializable]
+    public sealed class DecalInfoResponseEvent(
+        int requestId,
+        DecalInfoStatus status,
+        Dictionary<uint, Decal> decals) : EntityEventArgs
+    {
+        public int RequestId = requestId;
+        public DecalInfoStatus Status = status;
+        public Dictionary<uint, Decal> Decals = decals;
+    }
 }
