@@ -9,6 +9,7 @@ using Robust.Shared.Utility;
 
 namespace Content.IntegrationTests.Tests.Disposal;
 
+// oheligs-mapping-tricks: tests for DisposalVerifySystem (disposal-verify-command work).
 [TestFixture]
 public sealed class DisposalVerifyTest : GameTest
 {

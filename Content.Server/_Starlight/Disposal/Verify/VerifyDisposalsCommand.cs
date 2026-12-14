@@ -6,6 +6,7 @@ using Robust.Shared.Map.Components;
 
 namespace Content.Server._Starlight.Disposal.Verify;
 
+// oheligs-mapping-tricks: part of the disposal-verify-command work; see DisposalVerifySystem.
 /// <summary>
 /// Checks that every mailing unit can reach every other one, and that all disposal units reach the disposals room.
 /// </summary>

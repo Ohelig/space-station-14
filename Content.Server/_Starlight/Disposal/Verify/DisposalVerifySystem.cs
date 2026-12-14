@@ -7,6 +7,8 @@ using Robust.Shared.Map.Components;
 
 namespace Content.Server._Starlight.Disposal.Verify;
 
+// oheligs-mapping-tricks: originally the single commit "sloppy" on the disposal-verify-command branch, cherry-picked here.
+// Fork-owned, no upstream conflicts expected. Exposed through the verifydisposals admin command.
 /// <summary>
 /// Checks that a grid's disposal network works: every mailing unit can reach every other mailing unit,
 /// and trash from every disposal unit reaches the disposals room.
