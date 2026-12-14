@@ -12,6 +12,13 @@ sandbox-window-spawn-decals-button = Spawn Decals
 sandbox-window-grant-full-access-button = Grant Full Access
 sandbox-window-ghost-button = Ghost
 sandbox-window-toggle-lights-button = Toggle Lights
+# oheligs-mapping-tricks: strings for the emergency light preview. Merge hint: keep all lines through sandbox-emergency-preview-hint.
+sandbox-window-emergency-light-preview-button = Emergency Light Preview...
+sandbox-emergency-preview-title = Emergency Light Preview
+sandbox-emergency-preview-enabled = Enable preview
+sandbox-emergency-preview-alert-level = Alert level
+sandbox-emergency-preview-powered = Normal lights powered
+sandbox-emergency-preview-hint = Client-side only. Unchecking "powered" simulates a blackout.
 sandbox-window-toggle-fov-button = Toggle FOV
 sandbox-window-toggle-shadows-button = Toggle Shadows
 sandbox-window-toggle-subfloor-button = Toggle Subfloor

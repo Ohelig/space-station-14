@@ -143,6 +143,7 @@ public sealed partial class SandboxUIController : UIController, IOnStateChanged<
         _window.ToggleFovButton.OnToggled += _ => _sandbox.ToggleFov();
         _window.ToggleShadowsButton.OnToggled += _ => _sandbox.ToggleShadows();
         ConfigureWeatherToggle(_window); // Starlight
+        ConfigureEmergencyPreview(_window); // oheligs-mapping-tricks: defined in Content.Client/_Starlight/.../Sandbox/SandboxUIController.cs. One-line hook; keep on merge.
         _window.SuicideButton.OnPressed += _ => _sandbox.Suicide();
         _window.ToggleSubfloorButton.OnPressed += _ => _sandbox.ToggleSubFloor();
         _window.ShowMarkersButton.OnPressed += _ => _sandbox.ShowMarkers();
