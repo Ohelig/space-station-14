@@ -206,6 +206,18 @@ public abstract partial class SharedDoorSystem : EntitySystem
         //Starlight-start
         if (!_mapSystem.IsInitialized(Transform(uid).MapUid))
         {
+            // oheligs-mapping-tricks: begin pre-mapinit door toggle. Toggles instantly (no timers/sounds) so the open state is saved in the map. Keep the surrounding Starlight early-return on merge.
+            if (!args.Handled && door.ClickOpen && door.State is DoorState.Open or DoorState.Closed
+                && (door.State == DoorState.Closed || !door.PerformCollisionCheck || !GetColliding(uid).Any())) // blocked doors stay open
+            {
+                var open = door.State == DoorState.Closed;
+                door.NextStateChange = null;
+                _activeDoors.Remove((uid, door));
+                SetState(uid, open ? DoorState.Open : DoorState.Closed, door, args.User);
+                SetCollidable(uid, !open, door);
+            }
+            // oheligs-mapping-tricks: end pre-mapinit door toggle
+
             args.Handled = true;
             return;
         }
