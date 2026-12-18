@@ -1,0 +1,244 @@
+// oheligs-mapping-tricks-start: fork-owned map validation UI, opened from the SandboxUIController partial.
+// Merge context: results and teleports use the client MapValidationSystem and shared event types.
+using Content.Shared._Starlight.MapValidation;
+using Robust.Client.UserInterface;
+using Robust.Client.UserInterface.Controls;
+using Robust.Client.UserInterface.CustomControls;
+
+namespace Content.Client._Starlight.MapValidation;
+
+public sealed class MapValidationWindow : DefaultWindow
+{
+    private readonly MapValidationSystem _system;
+    private readonly CheckBox _ignoreMaintenance;
+    private readonly CheckBox _ignoreExternalAirlocks;
+    private readonly CheckBox _ignoreBasicAirlocks;
+    private readonly CheckBox _ignoreMaintenanceAirlocks;
+    private readonly CheckBox _ignoreHighSecurityAirlocks;
+    private readonly RichTextLabel _status;
+    private readonly BoxContainer _results;
+    private readonly DisposalValidationPanel _disposals;
+    private readonly Dictionary<MapValidationIssueKind, (CollapsibleHeading Heading, BoxContainer Content)> _sections = [];
+
+    public MapValidationWindow(MapValidationSystem system)
+    {
+        _system = system;
+        Title = Loc.GetString("sandbox-map-validations-title");
+        MinSize = new(500, 300);
+        SetSize = new(650, 500);
+
+        var root = new BoxContainer
+        {
+            Orientation = BoxContainer.LayoutOrientation.Vertical,
+            SeparationOverride = 4,
+            Margin = new Thickness(4),
+            VerticalExpand = true,
+        };
+        var scope = new RichTextLabel();
+        scope.SetMessage(Loc.GetString("sandbox-map-validations-scope"));
+        root.AddChild(scope);
+        _ignoreMaintenance = new CheckBox { Text = Loc.GetString("sandbox-map-validations-ignore-maintenance") };
+        _ignoreMaintenance.OnToggled += _ => Refresh();
+        root.AddChild(_ignoreMaintenance);
+        _ignoreExternalAirlocks = new CheckBox
+        {
+            Text = Loc.GetString("sandbox-map-validations-ignore-external"),
+            Pressed = true,
+        };
+        _ignoreExternalAirlocks.OnToggled += _ => Refresh();
+        _ignoreBasicAirlocks = new CheckBox { Text = Loc.GetString("sandbox-map-validations-ignore-basic-airlocks") };
+        _ignoreBasicAirlocks.OnToggled += _ => Refresh();
+        _ignoreMaintenanceAirlocks = new CheckBox { Text = Loc.GetString("sandbox-map-validations-ignore-maintenance-airlocks") };
+        _ignoreMaintenanceAirlocks.OnToggled += _ => Refresh();
+        _ignoreHighSecurityAirlocks = new CheckBox { Text = Loc.GetString("sandbox-map-validations-ignore-high-security") };
+        _ignoreHighSecurityAirlocks.OnToggled += _ => Refresh();
+        var airlockOptions = new BoxContainer { Orientation = BoxContainer.LayoutOrientation.Vertical };
+        airlockOptions.AddChild(_ignoreExternalAirlocks);
+        airlockOptions.AddChild(_ignoreBasicAirlocks);
+        airlockOptions.AddChild(_ignoreMaintenanceAirlocks);
+        airlockOptions.AddChild(_ignoreHighSecurityAirlocks);
+        _disposals = new DisposalValidationPanel(_system);
+        var refresh = new Button { Text = Loc.GetString("sandbox-map-validations-refresh") };
+        refresh.OnPressed += _ =>
+        {
+            Refresh();
+            _disposals.Refresh();
+        };
+        root.AddChild(refresh);
+        _status = new RichTextLabel();
+        _status.SetMessage(Loc.GetString("sandbox-map-validations-loading"));
+        root.AddChild(_status);
+        _results = new BoxContainer { Orientation = BoxContainer.LayoutOrientation.Vertical, HorizontalExpand = true };
+        CreateResultSection(MapValidationIssueKind.Alarm, "sandbox-map-validations-alarms-heading");
+        CreateResultSection(MapValidationIssueKind.ExcessAlarmLinks, "sandbox-map-validations-excess-heading");
+        CreateResultSection(MapValidationIssueKind.AirlockFirelock, "sandbox-map-validations-airlocks-heading", airlockOptions);
+        var sections = new BoxContainer
+        {
+            Orientation = BoxContainer.LayoutOrientation.Vertical,
+            SeparationOverride = 8,
+            HorizontalExpand = true,
+        };
+        sections.AddChild(_results);
+        sections.AddChild(CreateCollapsible(new CollapsibleHeading(Loc.GetString("sandbox-map-validations-disposals-heading")), _disposals));
+        var scroll = new ScrollContainer { VerticalExpand = true, HorizontalExpand = true, HScrollEnabled = false };
+        scroll.AddChild(sections);
+        root.AddChild(scroll);
+        Contents.AddChild(root);
+
+        _system.ResultsReceived += OnResults;
+        OnClose += () =>
+        {
+            _system.ResultsReceived -= OnResults;
+            _disposals.Shutdown();
+        };
+        Refresh();
+    }
+
+    private void Refresh()
+    {
+        foreach (var section in _sections.Values)
+            section.Content.RemoveAllChildren();
+        _status.SetMessage(Loc.GetString("sandbox-map-validations-loading"));
+        _system.Request(_ignoreMaintenance.Pressed, _ignoreExternalAirlocks.Pressed, _ignoreBasicAirlocks.Pressed,
+            _ignoreMaintenanceAirlocks.Pressed, _ignoreHighSecurityAirlocks.Pressed);
+    }
+
+    private void OnResults(MapValidationResultEvent result)
+    {
+        if (result.Status != MapValidationStatus.Success)
+        {
+            _status.SetMessage(Loc.GetString(result.Status switch
+            {
+                MapValidationStatus.NoMap => "sandbox-map-validations-no-map",
+                MapValidationStatus.Denied => "sandbox-map-validations-denied",
+                _ => "sandbox-map-validations-teleport-failed",
+            }));
+            return;
+        }
+
+        foreach (var section in _sections.Values)
+            section.Content.RemoveAllChildren();
+        _status.SetMessage(result.IncompleteRooms
+            ? Loc.GetString("sandbox-map-validations-incomplete")
+            : result.Issues.Count == 0 ? Loc.GetString("sandbox-map-validations-empty") : "");
+
+        AddSection(result.Issues, MapValidationIssueKind.Alarm, "sandbox-map-validations-alarms-heading");
+        AddSection(result.Issues, MapValidationIssueKind.ExcessAlarmLinks, "sandbox-map-validations-excess-heading");
+        AddSection(result.Issues, MapValidationIssueKind.AirlockFirelock, "sandbox-map-validations-airlocks-heading");
+    }
+
+    private void AddSection(List<MapValidationIssue> issues, MapValidationIssueKind kind, string heading)
+    {
+        var (title, content) = _sections[kind];
+        var count = 0;
+        foreach (var issue in issues)
+        {
+            if (issue.Kind != kind)
+                continue;
+
+            count++;
+            string text;
+            if (kind == MapValidationIssueKind.AirlockFirelock)
+            {
+                var problem = issue.GlassDoor
+                    ? issue.WrongFirelock
+                        ? issue.MissingFirelock ? "sandbox-map-validations-glass-mismatch" : "sandbox-map-validations-glass-extra"
+                        : "sandbox-map-validations-glass-missing"
+                    : issue.WrongFirelock
+                        ? issue.MissingFirelock ? "sandbox-map-validations-solid-mismatch" : "sandbox-map-validations-solid-extra"
+                        : "sandbox-map-validations-solid-missing";
+                text = Loc.GetString("sandbox-map-validations-airlock-row",
+                    ("name", issue.Name), ("grid", issue.Grid), ("x", issue.X), ("y", issue.Y),
+                    ("problem", Loc.GetString(problem)));
+            }
+            else if (kind == MapValidationIssueKind.ExcessAlarmLinks)
+            {
+                text = issue.Firelock
+                    ? Loc.GetString("sandbox-map-validations-excess-firelock",
+                        ("name", issue.Name), ("grid", issue.Grid), ("x", issue.X), ("y", issue.Y),
+                        ("air", issue.AirAlarms), ("fire", issue.FireAlarms))
+                    : Loc.GetString("sandbox-map-validations-excess-air",
+                        ("name", issue.Name), ("grid", issue.Grid), ("x", issue.X), ("y", issue.Y),
+                        ("air", issue.AirAlarms));
+            }
+            else if (issue.Firelock)
+            {
+                text = Loc.GetString("sandbox-map-validations-row",
+                    ("name", issue.Name), ("grid", issue.Grid), ("x", issue.X), ("y", issue.Y), ("air", issue.AirAlarms),
+                    ("fire", issue.FireAlarms), ("required", issue.RequiredFireAlarms));
+            }
+            else
+            {
+                text = Loc.GetString("sandbox-map-validations-air-row",
+                    ("name", issue.Name), ("grid", issue.Grid), ("x", issue.X), ("y", issue.Y), ("air", issue.AirAlarms));
+            }
+
+            var row = new BoxContainer { Orientation = BoxContainer.LayoutOrientation.Horizontal, HorizontalExpand = true };
+            var label = new RichTextLabel { HorizontalExpand = true };
+            label.SetMessage(text);
+            row.AddChild(label);
+            var teleport = new Button { Text = Loc.GetString("sandbox-map-validations-teleport") };
+            teleport.OnPressed += _ => _system.Teleport(issue.Entity);
+            row.AddChild(teleport);
+            content.AddChild(row);
+
+            foreach (var alarm in issue.LinkedAlarms)
+            {
+                var type = Loc.GetString(alarm.Air && alarm.Fire
+                    ? "sandbox-map-validations-alarm-type-both"
+                    : alarm.Air ? "sandbox-map-validations-alarm-type-air" : "sandbox-map-validations-alarm-type-fire");
+                var alarmText = alarm.Grid is { } grid && alarm.Tile is { } tile
+                    ? Loc.GetString("sandbox-map-validations-linked-alarm",
+                        ("type", type), ("name", alarm.Name), ("grid", grid), ("x", tile.X), ("y", tile.Y),
+                        ("id", alarm.Entity.ToString()))
+                    : Loc.GetString("sandbox-map-validations-linked-alarm-no-grid",
+                        ("type", type), ("name", alarm.Name), ("id", alarm.Entity.ToString()));
+                var alarmRow = new BoxContainer
+                {
+                    Orientation = BoxContainer.LayoutOrientation.Horizontal,
+                    HorizontalExpand = true,
+                    Margin = new Thickness(20, 0, 0, 0),
+                };
+                var alarmLabel = new RichTextLabel { HorizontalExpand = true };
+                alarmLabel.SetMessage(alarmText);
+                alarmRow.AddChild(alarmLabel);
+                var alarmTeleport = new Button { Text = Loc.GetString("sandbox-map-validations-teleport") };
+                alarmTeleport.OnPressed += _ => _system.Teleport(alarm.Entity);
+                alarmRow.AddChild(alarmTeleport);
+                content.AddChild(alarmRow);
+            }
+        }
+
+        title.Title = Loc.GetString("sandbox-map-validations-section-count",
+            ("heading", Loc.GetString(heading)), ("count", count));
+        if (count == 0)
+            content.AddChild(new Label { Text = Loc.GetString("sandbox-map-validations-section-empty") });
+    }
+
+    private void CreateResultSection(MapValidationIssueKind kind, string title, Control? options = null)
+    {
+        var heading = new CollapsibleHeading(Loc.GetString(title));
+        var content = new BoxContainer { Orientation = BoxContainer.LayoutOrientation.Vertical, HorizontalExpand = true };
+        _sections.Add(kind, (heading, content));
+        if (options == null)
+        {
+            _results.AddChild(CreateCollapsible(heading, content));
+            return;
+        }
+
+        var body = new BoxContainer { Orientation = BoxContainer.LayoutOrientation.Vertical, HorizontalExpand = true };
+        body.AddChild(options);
+        body.AddChild(content);
+        _results.AddChild(CreateCollapsible(heading, body));
+    }
+
+    private static Collapsible CreateCollapsible(CollapsibleHeading heading, Control content)
+    {
+        heading.AddStyleClass(ContainerButton.StyleClassButton);
+        heading.HorizontalExpand = true;
+        var body = new CollapsibleBody { HorizontalExpand = true };
+        body.AddChild(content);
+        return new Collapsible(heading, body) { HorizontalExpand = true };
+    }
+}
+// oheligs-mapping-tricks-end

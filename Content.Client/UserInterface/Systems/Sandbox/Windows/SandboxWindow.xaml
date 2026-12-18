@@ -10,6 +10,9 @@
         <Button Name="SpawnDecalsButton" Access="Public" Text="{Loc sandbox-window-spawn-decals-button}"/>
         <!-- Starlight-start -->
         <Button Name="SpawnZonesButton" Access="Public" Text="{Loc sandbox-window-spawn-zones-button}"/>
+        <!-- oheligs-mapping-tricks-start: opens the fork-owned map validation window. -->
+        <Button Name="MapValidationsButton" Access="Public" Text="{Loc sandbox-window-map-validations-button}"/>
+        <!-- oheligs-mapping-tricks-end -->
         <Button Name="FinishConstructionGhostsButton" Access="Public"
             Text="{Loc sandbox-window-finish-construction-ghosts-button}"/>
         <!-- Starlight-end -->

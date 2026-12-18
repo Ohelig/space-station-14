@@ -1,0 +1,155 @@
+// oheligs-mapping-tricks-start: fork-owned UI for the existing verifydisposals report.
+// Merge context: MapValidationSystem handles the Mapping-protected grid, report and teleport events;
+// report text and tile targets come from the server DisposalVerifySystem, not client-side parsing.
+using Content.Shared._Starlight.MapValidation;
+using Robust.Client.UserInterface.Controls;
+
+namespace Content.Client._Starlight.MapValidation;
+
+public sealed class DisposalValidationPanel : BoxContainer
+{
+    private readonly MapValidationSystem _system;
+    private readonly OptionButton _grids;
+    private readonly Button _verify;
+    private readonly RichTextLabel _status;
+    private readonly BoxContainer _lines;
+    private List<DisposalGrid> _available = [];
+    private NetEntity? _selected;
+
+    public DisposalValidationPanel(MapValidationSystem system)
+    {
+        _system = system;
+        Orientation = LayoutOrientation.Vertical;
+        SeparationOverride = 4;
+        HorizontalExpand = true;
+        _status = new RichTextLabel();
+        _lines = new BoxContainer { Orientation = LayoutOrientation.Vertical, SeparationOverride = 4, HorizontalExpand = true };
+        var controls = new BoxContainer { Orientation = LayoutOrientation.Horizontal, SeparationOverride = 4 };
+        _grids = new OptionButton { HorizontalExpand = true, Disabled = true };
+        _grids.OnItemSelected += args =>
+        {
+            _grids.SelectId(args.Id);
+            _selected = _available[args.Id].Entity;
+            _lines.RemoveAllChildren();
+            _status.SetMessage(Loc.GetString("sandbox-map-validations-disposals-ready"));
+        };
+        controls.AddChild(_grids);
+        _verify = new Button { Text = Loc.GetString("sandbox-map-validations-disposals-run"), Disabled = true };
+        _verify.OnPressed += _ =>
+        {
+            if (_selected is not { } grid)
+                return;
+            _lines.RemoveAllChildren();
+            _status.SetMessage(Loc.GetString("sandbox-map-validations-loading"));
+            _system.VerifyDisposals(grid);
+        };
+        controls.AddChild(_verify);
+        AddChild(controls);
+
+        AddChild(_status);
+        AddChild(_lines);
+
+        _system.DisposalGridsReceived += OnGrids;
+        _system.DisposalResultsReceived += OnResults;
+        Refresh();
+    }
+
+    public void Shutdown()
+    {
+        _system.DisposalGridsReceived -= OnGrids;
+        _system.DisposalResultsReceived -= OnResults;
+    }
+
+    public void Refresh()
+    {
+        _grids.Disabled = true;
+        _verify.Disabled = true;
+        _lines.RemoveAllChildren();
+        _status.SetMessage(Loc.GetString("sandbox-map-validations-loading"));
+        _system.RequestDisposalGrids();
+    }
+
+    private void OnGrids(DisposalGridsEvent ev)
+    {
+        _grids.Clear();
+        _available = ev.Grids;
+        if (ev.Status != MapValidationStatus.Success)
+        {
+            _selected = null;
+            ShowStatus(ev.Status);
+            return;
+        }
+
+        for (var i = 0; i < _available.Count; i++)
+        {
+            var grid = _available[i];
+            _grids.AddItem(Loc.GetString("sandbox-map-validations-disposals-grid",
+                ("name", grid.Name), ("id", grid.Entity.ToString())), i);
+        }
+
+        if (_available.Count == 0)
+        {
+            _selected = null;
+            _status.SetMessage(Loc.GetString("sandbox-map-validations-disposals-no-grids"));
+            return;
+        }
+
+        var selected = _available.FindIndex(g => g.Entity == _selected);
+        if (selected < 0 && ev.CurrentGrid is { } current)
+            selected = _available.FindIndex(g => g.Entity == current);
+        if (selected < 0)
+            selected = 0;
+
+        _grids.SelectId(selected);
+        _selected = _available[selected].Entity;
+        _grids.Disabled = false;
+        _verify.Disabled = false;
+        _status.SetMessage(Loc.GetString("sandbox-map-validations-disposals-ready"));
+    }
+
+    private void OnResults(DisposalValidationResultEvent ev)
+    {
+        if (ev.Grid != _selected)
+            return;
+        if (ev.Status != MapValidationStatus.Success)
+        {
+            ShowStatus(ev.Status);
+            return;
+        }
+
+        _status.SetMessage("");
+        _lines.RemoveAllChildren();
+        foreach (var line in ev.Lines)
+        {
+            var text = new RichTextLabel { HorizontalExpand = true };
+            text.SetMessage(line.Text, line.IsError ? Color.Red : null);
+            _lines.AddChild(text);
+            if (line.Tiles.Count == 0)
+                continue;
+
+            var targets = new GridContainer { Columns = 3, HorizontalExpand = true };
+            foreach (var tile in line.Tiles)
+            {
+                var button = new Button
+                {
+                    Text = Loc.GetString("sandbox-map-validations-disposals-teleport", ("x", tile.X), ("y", tile.Y)),
+                };
+                button.OnPressed += _ => _system.TeleportDisposal(ev.Grid, tile);
+                targets.AddChild(button);
+            }
+            _lines.AddChild(targets);
+        }
+    }
+
+    private void ShowStatus(MapValidationStatus status)
+    {
+        _status.SetMessage(Loc.GetString(status switch
+        {
+            MapValidationStatus.Denied => "sandbox-map-validations-disposals-denied",
+            MapValidationStatus.NoMap => "sandbox-map-validations-no-map",
+            MapValidationStatus.InvalidGrid => "sandbox-map-validations-disposals-invalid-grid",
+            _ => "sandbox-map-validations-teleport-failed",
+        }));
+    }
+}
+// oheligs-mapping-tricks-end

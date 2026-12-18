@@ -1,5 +1,6 @@
 // ReSharper disable CheckNamespace
 using Content.Client._Starlight.Light;
+using Content.Client._Starlight.MapValidation; // oheligs-mapping-tricks
 using Content.Client._Starlight.UserInterface.Systems.Sandbox;
 using Content.Client.UserInterface.Systems.Sandbox.Windows;
 using Content.Client.Weather;
@@ -8,6 +9,33 @@ namespace Content.Client.UserInterface.Systems.Sandbox;
 
 public sealed partial class SandboxUIController
 {
+    // oheligs-mapping-tricks-start: map validation window lifecycle; hooks are in the main SandboxUIController partial.
+    private MapValidationWindow? _mapValidationWindow;
+
+    private void ConfigureMapValidations(SandboxWindow window)
+    {
+        window.MapValidationsButton.OnPressed += _ =>
+        {
+            if (_mapValidationWindow is { Disposed: false })
+            {
+                CloseMapValidations();
+                return;
+            }
+
+            var validation = new MapValidationWindow(EntityManager.System<MapValidationSystem>());
+            _mapValidationWindow = validation;
+            validation.OnClose += () => _mapValidationWindow = null;
+            validation.OpenCentered();
+        };
+    }
+
+    private void CloseMapValidations()
+    {
+        _mapValidationWindow?.Close();
+        _mapValidationWindow = null;
+    }
+    // oheligs-mapping-tricks-end
+
     // oheligs-mapping-tricks: Sandbox window button that toggles the emergency light preview popup.
     // Lives in this partial (like the weather toggle) so the upstream SandboxUIController only needs a one-line hook.
     private EmergencyLightPreviewWindow? _emergencyPreviewWindow;

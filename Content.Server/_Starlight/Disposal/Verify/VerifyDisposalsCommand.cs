@@ -41,25 +41,15 @@ public sealed partial class VerifyDisposalsCommand : IConsoleCommand
 
         var report = _entities.System<DisposalVerifySystem>().Verify(gridUid.Value);
 
-        if (report.DisposalsEnd is { } end)
-            shell.WriteLine($"End of disposals detected at tile {end} ({report.DisposalsEndReason}).");
-
-        foreach (var error in report.Errors)
+        // oheligs-mapping-tricks-start: share formatted output with the map validation UI.
+        foreach (var line in report.GetOutputLines())
         {
-            shell.WriteError(error);
+            if (line.IsError)
+                shell.WriteError(line.Text);
+            else
+                shell.WriteLine(line.Text);
         }
-
-        foreach (var warning in report.Warnings)
-        {
-            shell.WriteLine($"Warning: {warning}");
-        }
-
-        if (report.Errors.Count > 0)
-            return;
-
-        shell.WriteLine($"Checked {report.TrashRoutesChecked} disposal units ({report.TrashRoutesFailed} failed) " +
-                        $"and {report.MailRoutesChecked} mail routes between {report.MailUnits} mailing units ({report.MailRoutesFailed} failed).");
-        shell.WriteLine(report.Success ? "Disposals network OK." : "Disposals network has problems, see the warnings above.");
+        // oheligs-mapping-tricks-end
     }
 
     public CompletionResult GetCompletion(IConsoleShell shell, string[] args)

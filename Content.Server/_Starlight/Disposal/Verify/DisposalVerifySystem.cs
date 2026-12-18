@@ -26,7 +26,8 @@ public sealed partial class DisposalVerifySystem : EntitySystem
 
     private sealed record Unit(Vector2i Tile, string Name, string? Tag, bool Mail);
 
-    private sealed record MailFailure(Vector2i Source, string SourceTag, string Destination, string Reason);
+    // oheligs-mapping-tricks: retain the route stop for UI teleport targets.
+    private sealed record MailFailure(Vector2i Source, string SourceTag, string Destination, string Reason, Vector2i Stopped);
 
     private sealed record RouteResult(Vector2i? Reached, string Problem, Vector2i Stopped);
 
@@ -34,6 +35,41 @@ public sealed partial class DisposalVerifySystem : EntitySystem
     {
         public readonly List<string> Errors = new();
         public readonly List<string> Warnings = new();
+        // oheligs-mapping-tricks-start: structured locations share the command's exact report text with the UI.
+        private readonly List<OutputLine> _errors = [];
+        private readonly List<OutputLine> _warnings = [];
+
+        public sealed record OutputLine(string Text, bool IsError, List<Vector2i> Tiles);
+
+        public void AddError(string text, IEnumerable<Vector2i> tiles)
+        {
+            Errors.Add(text);
+            _errors.Add(new OutputLine(text, true, tiles.Distinct().ToList()));
+        }
+
+        public void AddWarning(string text, IEnumerable<Vector2i> tiles)
+        {
+            Warnings.Add(text);
+            _warnings.Add(new OutputLine($"Warning: {text}", false, tiles.Distinct().ToList()));
+        }
+
+        public List<OutputLine> GetOutputLines()
+        {
+            var lines = new List<OutputLine>();
+            if (DisposalsEnd is { } end)
+                lines.Add(new OutputLine($"End of disposals detected at tile {end} ({DisposalsEndReason}).", false, [end]));
+
+            lines.AddRange(_errors);
+            lines.AddRange(_warnings);
+            if (Errors.Count > 0)
+                return lines;
+
+            lines.Add(new OutputLine($"Checked {TrashRoutesChecked} disposal units ({TrashRoutesFailed} failed) " +
+                                     $"and {MailRoutesChecked} mail routes between {MailUnits} mailing units ({MailRoutesFailed} failed).", false, []));
+            lines.Add(new OutputLine(Success ? "Disposals network OK." : "Disposals network has problems, see the warnings above.", false, []));
+            return lines;
+        }
+        // oheligs-mapping-tricks-end
         public Vector2i? DisposalsEnd;
         public string? DisposalsEndReason;
         public int MailUnits;
@@ -49,7 +85,7 @@ public sealed partial class DisposalVerifySystem : EntitySystem
         var report = new Report();
         if (!TryComp(gridUid, out MapGridComponent? grid))
         {
-            report.Errors.Add($"{ToPrettyString(gridUid)} is not a grid.");
+            report.AddError($"{ToPrettyString(gridUid)} is not a grid.", []); // oheligs-mapping-tricks
             return report;
         }
 
@@ -127,7 +163,7 @@ public sealed partial class DisposalVerifySystem : EntitySystem
 
         if (candidates.Count == 0)
         {
-            report.Errors.Add("No disposals trunk without a disposal unit on top of it was found, so the end of disposals can't be detected.");
+            report.AddError("No disposals trunk without a disposal unit on top of it was found, so the end of disposals can't be detected.", []); // oheligs-mapping-tricks
             return false;
         }
 
@@ -146,7 +182,10 @@ public sealed partial class DisposalVerifySystem : EntitySystem
         {
             if (beacons.Count == 0)
             {
-                report.Errors.Add($"{candidates.Count} candidate trunks remain ({string.Join(", ", candidates.Select(t => t.Tile))}) and the grid has no Disposals station beacon to choose between them.");
+                // oheligs-mapping-tricks-start: retain candidate locations for the validation UI.
+                report.AddError($"{candidates.Count} candidate trunks remain ({string.Join(", ", candidates.Select(t => t.Tile))}) and the grid has no Disposals station beacon to choose between them.",
+                    candidates.Select(t => t.Tile));
+                // oheligs-mapping-tricks-end
                 return false;
             }
 
@@ -179,7 +218,10 @@ public sealed partial class DisposalVerifySystem : EntitySystem
             var tagged = taggerTags.Any(t => Simulate(tubes, unit.Tile, t).Reached == end.Tile);
 
             report.TrashRoutesFailed++;
-            report.Warnings.Add($"Disposal unit '{unit.Name}' at {unit.Tile} does not reach disposals: {Describe(result)}{(tagged ? " It does reach it when tagged, so a pipe tagger is probably missing." : "")}");
+            // oheligs-mapping-tricks-start: expose both the source and route stop to the validation UI.
+            report.AddWarning($"Disposal unit '{unit.Name}' at {unit.Tile} does not reach disposals: {Describe(result)}{(tagged ? " It does reach it when tagged, so a pipe tagger is probably missing." : "")}",
+                [unit.Tile, result.Stopped]);
+            // oheligs-mapping-tricks-end
         }
     }
 
@@ -190,13 +232,16 @@ public sealed partial class DisposalVerifySystem : EntitySystem
 
         foreach (var unit in mailUnits.Where(u => string.IsNullOrEmpty(u.Tag)))
         {
-            report.Warnings.Add($"Mailing unit '{unit.Name}' at {unit.Tile} has no tag, so it can't be mailed to and is not checked.");
+            report.AddWarning($"Mailing unit '{unit.Name}' at {unit.Tile} has no tag, so it can't be mailed to and is not checked.", [unit.Tile]); // oheligs-mapping-tricks
         }
 
         var tagged = mailUnits.Where(u => !string.IsNullOrEmpty(u.Tag)).ToList();
         foreach (var group in tagged.GroupBy(u => u.Tag!).Where(g => g.Count() > 1))
         {
-            report.Warnings.Add($"Mailing units {string.Join(", ", group.Select(u => u.Tile))} share the tag '{group.Key}'; mail to it is accepted at any of them.");
+            // oheligs-mapping-tricks-start: expose every affected mailing unit.
+            report.AddWarning($"Mailing units {string.Join(", ", group.Select(u => u.Tile))} share the tag '{group.Key}'; mail to it is accepted at any of them.",
+                group.Select(u => u.Tile));
+            // oheligs-mapping-tricks-end
         }
 
         var failures = new List<MailFailure>();
@@ -214,7 +259,7 @@ public sealed partial class DisposalVerifySystem : EntitySystem
                     continue;
 
                 report.MailRoutesFailed++;
-                failures.Add(new MailFailure(source.Tile, source.Tag!, tag, Describe(result)));
+                failures.Add(new MailFailure(source.Tile, source.Tag!, tag, Describe(result), result.Stopped)); // oheligs-mapping-tricks
             }
         }
 
@@ -226,15 +271,19 @@ public sealed partial class DisposalVerifySystem : EntitySystem
                 continue;
 
             var places = string.Join(", ", tagged.Where(u => u.Tag == destination).Select(u => u.Tile));
+            // oheligs-mapping-tricks-start: keep destination, source and route stop locations for UI navigation.
+            var locations = tagged.Where(u => u.Tag == destination).Select(u => u.Tile)
+                .Concat(failed.SelectMany(f => new[] { f.Source, f.Stopped }));
             if (failed.Count == senders)
             {
-                report.Warnings.Add($"Mailing unit '{destination}' at {places} cannot be reached from ANY other mailing unit. Example: {failed[0].Reason}");
+                report.AddWarning($"Mailing unit '{destination}' at {places} cannot be reached from ANY other mailing unit. Example: {failed[0].Reason}", locations);
             }
             else
             {
                 var from = string.Join(", ", failed.Select(f => $"'{f.SourceTag}' {f.Source}"));
-                report.Warnings.Add($"Mailing unit '{destination}' at {places} cannot be reached from {failed.Count} of {senders} mailing units: {from}.");
+                report.AddWarning($"Mailing unit '{destination}' at {places} cannot be reached from {failed.Count} of {senders} mailing units: {from}.", locations);
             }
+            // oheligs-mapping-tricks-end
         }
 
         foreach (var source in tagged)
@@ -242,9 +291,9 @@ public sealed partial class DisposalVerifySystem : EntitySystem
             var failed = failures.Count(f => f.Source == source.Tile && f.SourceTag == source.Tag);
             var total = tags.Count(t => t != source.Tag);
             if (failed > 0 && failed == total)
-                report.Warnings.Add($"Mailing unit '{source.Tag}' at {source.Tile} cannot send to ANY other mailing unit.");
+                report.AddWarning($"Mailing unit '{source.Tag}' at {source.Tile} cannot send to ANY other mailing unit.", [source.Tile]); // oheligs-mapping-tricks
             else if (failed > 0)
-                report.Warnings.Add($"Mailing unit '{source.Tag}' at {source.Tile} cannot send to {failed} of {total} other mailing units.");
+                report.AddWarning($"Mailing unit '{source.Tag}' at {source.Tile} cannot send to {failed} of {total} other mailing units.", [source.Tile]); // oheligs-mapping-tricks
         }
     }
 

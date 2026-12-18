@@ -134,6 +134,7 @@ public sealed partial class SandboxUIController : UIController, IOnStateChanged<
         _window.SpawnEntitiesButton.OnPressed += _ => EntitySpawningController.ToggleWindow();
         _window.SpawnDecalsButton.OnPressed += _ => DecalPlacerController.ToggleWindow();
         _window.SpawnZonesButton.OnPressed += _ => ZonePlacerController.ToggleWindow(); // Starlight
+        ConfigureMapValidations(_window); // oheligs-mapping-tricks: wire the fork-owned map validation window.
         _window.ShowZonesButton.OnPressed += _ => EntityManager.System<ZonePlacementSystem>().ToggleShowZones(); // Starlight
         _window.ShowRoomsButton.OnPressed += _ => EntityManager.System<ZonePlacementSystem>().ToggleShowRooms(); // Starlight
         _window.FinishConstructionGhostsButton.OnPressed += _ => _construction.DebugFinishAllGhosts(); // Starlight
@@ -166,6 +167,7 @@ public sealed partial class SandboxUIController : UIController, IOnStateChanged<
             _window.Close();
             _window = null;
         }
+        CloseMapValidations(); // oheligs-mapping-tricks: close the validation window when gameplay exits.
 
         CommandBinds.Unregister<SandboxSystem>();
     }
@@ -192,6 +194,7 @@ public sealed partial class SandboxUIController : UIController, IOnStateChanged<
     private void CloseAll()
     {
         _window?.Close();
+        CloseMapValidations(); // oheligs-mapping-tricks: close the validation window when sandbox access is lost.
         EntitySpawningController.CloseWindow();
         TileSpawningController.CloseWindow();
     }

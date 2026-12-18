@@ -6,6 +6,23 @@ namespace Content.Server._Starlight.Zones;
 
 public sealed partial class ZoneSystem
 {
+    // oheligs-mapping-tricks-start: map validation must not silently filter against pending room topology edits.
+    /// <summary>
+    /// Whether room queries on this grid reflect all queued topology edits.
+    /// </summary>
+    public bool RoomsReady(EntityUid grid)
+    {
+        if (!_zoneQuery.TryComp(grid, out var comp))
+            return false;
+
+        if (!comp.TopologyInitialized)
+            GetGridZones(grid);
+
+        return comp.TopologyInitialized && !comp.NeedsFullRebuild &&
+            comp.DirtyTiles.Count == 0 && comp.RenameQueue.Count == 0;
+    }
+    // oheligs-mapping-tricks-end
+
     /// <summary>
     /// Every zone currently represented by a room on a grid, including secondary zones of shared rooms.
     /// Initializes topology on the first query if needed. Later edits are processed by the normal tile budget.

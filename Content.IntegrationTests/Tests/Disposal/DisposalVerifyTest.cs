@@ -105,4 +105,71 @@ public sealed class DisposalVerifyTest : GameTest
         Assert.That(report.Warnings, Has.Some.Contains("cannot be reached from ANY"));
         Assert.That(report.Warnings, Has.Some.Contains("cannot send to ANY"));
     }
+
+    // oheligs-mapping-tricks-start: verify the command's report text and navigable locations stay in sync.
+    [Test]
+    public async Task BrokenRoutesExposeReportTargets()
+    {
+        var map = await Pair.CreateTestMap();
+        await Server.WaitAssertion(() =>
+        {
+            var (end, step) = BuildLine(map.Grid, map.Tile.Tile, "DisposalUnit", null, 2);
+            var report = Server.System<DisposalVerifySystem>().Verify(map.Grid);
+            var lines = report.GetOutputLines();
+            Assert.That(lines.Select(line => line.Text), Is.EqualTo(new[]
+            {
+                $"End of disposals detected at tile {end} (the only trunk that is not under a disposal unit).",
+                $"Warning: {report.Warnings.Single()}",
+                "Checked 1 disposal units (1 failed) and 0 mail routes between 0 mailing units (0 failed).",
+                "Disposals network has problems, see the warnings above.",
+            }));
+            Assert.That(lines[0].Tiles, Is.EqualTo(new[] { end }));
+            Assert.That(lines[1].Tiles, Is.EquivalentTo(new[] { Vector2i.Zero, step }));
+            Assert.That(lines.All(line => !line.IsError), Is.True);
+        });
+    }
+
+    [Test]
+    public async Task AmbiguousEndTrunksExposeCandidates()
+    {
+        var map = await Pair.CreateTestMap();
+        await Server.WaitAssertion(() =>
+        {
+            var maps = Server.System<SharedMapSystem>();
+            var candidates = new[] { Vector2i.Zero, new Vector2i(1, 0) };
+            foreach (var tile in candidates)
+            {
+                maps.SetTile(map.Grid, map.Grid.Comp, tile, map.Tile.Tile);
+                SEntMan.SpawnAttachedTo("DisposalTrunk", maps.GridTileToLocal(map.Grid, map.Grid.Comp, tile));
+            }
+
+            var report = Server.System<DisposalVerifySystem>().Verify(map.Grid);
+            var line = report.GetOutputLines().Single();
+            Assert.That(line.Text, Is.EqualTo(report.Errors.Single()));
+            Assert.That(line.Text, Does.Contain("2 candidate trunks remain"));
+            Assert.That(line.IsError, Is.True);
+            Assert.That(line.Tiles, Is.EquivalentTo(candidates));
+        });
+    }
+
+    [Test]
+    public async Task BrokenMailRoutesExposeSourcesDestinationsAndStops()
+    {
+        var map = await Pair.CreateTestMap();
+        await Server.WaitAssertion(() =>
+        {
+            var (end, step) = BuildLine(map.Grid, map.Tile.Tile, "MailingUnitMedical", "MailingUnitChemistry", 2);
+            var report = Server.System<DisposalVerifySystem>().Verify(map.Grid);
+            var lines = report.GetOutputLines();
+            var unreachable = lines.Where(line => line.Text.Contains("cannot be reached from ANY")).ToList();
+            Assert.That(unreachable, Has.Count.EqualTo(2));
+            Assert.That(unreachable.Single(line => line.Tiles.Contains(step)).Tiles,
+                Is.EquivalentTo(new[] { Vector2i.Zero, end, step }));
+            Assert.That(unreachable.Single(line => line.Tiles.Contains(step * 3)).Tiles,
+                Is.EquivalentTo(new[] { Vector2i.Zero, end, step * 3 }));
+            Assert.That(lines.Where(line => line.Text.Contains("cannot send to ANY"))
+                .SelectMany(line => line.Tiles), Is.EquivalentTo(new[] { Vector2i.Zero, end }));
+        });
+    }
+    // oheligs-mapping-tricks-end
 }
