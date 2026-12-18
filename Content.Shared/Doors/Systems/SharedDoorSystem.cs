@@ -486,10 +486,7 @@ public abstract partial class SharedDoorSystem : EntitySystem
         if (!SetState(uid, DoorState.Closing, door))
             return;
 
-        if (predicted)
-            Audio.PlayPredicted(door.CloseSound, uid, user, AudioParams.Default.WithVolume(-5));
-        else if (_net.IsServer)
-            Audio.PlayPvs(door.CloseSound, uid, AudioParams.Default.WithVolume(-5));
+        PlayClosingSound(uid, door, user, predicted); // Starlight
     }
 
     /// <summary>
@@ -799,6 +796,7 @@ public abstract partial class SharedDoorSystem : EntitySystem
                 CheckDoorBump((ent, door, doorBody));
             }
         }
+
     }
 
     /// <summary>
