@@ -30,6 +30,7 @@ public sealed partial class MapValidationSystem
         var grillePrototypes = new Dictionary<string, bool>();
         var shutterPrototypes = new Dictionary<string, bool>();
         var curtainPrototypes = new Dictionary<string, bool>();
+        var windoorPrototypes = new Dictionary<string, bool>();
         var plating = _tileDefinitions[TileWallsCommand.TilePrototypeId].TileId;
         var entities = AllEntityQuery<TransformComponent, MetaDataComponent>();
         while (entities.MoveNext(out var uid, out var xform, out var meta))
@@ -54,7 +55,8 @@ public sealed partial class MapValidationSystem
                 !diagonal && !HasPartialWindowShape(uid);
             var isDoor = HasComp<DoorComponent>(uid) &&
                 !Inherits(meta.EntityPrototype, "BaseCurtains", curtainPrototypes) &&
-                !Inherits(meta.EntityPrototype, "BaseShutter", shutterPrototypes);
+                !Inherits(meta.EntityPrototype, "BaseShutter", shutterPrototypes) &&
+                !Inherits(meta.EntityPrototype, "BaseWindoor", windoorPrototypes);
             if (!isWall && !isWindow && !isDoor)
                 continue;
 

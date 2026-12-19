@@ -28,6 +28,12 @@ namespace Content.Server.Power.EntitySystems
 
         #region Provider
 
+        public int GetTransferRange(ExtensionCableProviderComponent provider) => provider.TransferRange;
+
+        public int GetReceptionRange(ExtensionCableReceiverComponent receiver) => receiver.ReceptionRange;
+
+        public bool IsConnectable(ExtensionCableProviderComponent provider) => provider.Connectable;
+
         public void SetProviderTransferRange(EntityUid uid, int range, ExtensionCableProviderComponent? provider = null)
         {
             if (!Resolve(uid, ref provider))

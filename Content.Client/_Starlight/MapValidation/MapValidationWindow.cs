@@ -101,6 +101,9 @@ public sealed class MapValidationWindow : DefaultWindow
         CreateResultSection(MapValidationIssueKind.DoorTile, "sandbox-map-validations-door-tiles-heading", doorOptions);
         CreateResultSection(MapValidationIssueKind.WindowTile, "sandbox-map-validations-window-tiles-heading");
         CreateResultSection(MapValidationIssueKind.WindowEntity, "sandbox-map-validations-window-entities-heading");
+        var powerOptions = new RichTextLabel { HorizontalExpand = true };
+        powerOptions.SetMessage(Loc.GetString("sandbox-map-validations-power-note"));
+        CreateResultSection(MapValidationIssueKind.Power, "sandbox-map-validations-power-heading", powerOptions);
         var sections = new BoxContainer
         {
             Orientation = BoxContainer.LayoutOrientation.Vertical,
@@ -159,6 +162,7 @@ public sealed class MapValidationWindow : DefaultWindow
         AddSection(result.Issues, MapValidationIssueKind.DoorTile, "sandbox-map-validations-door-tiles-heading");
         AddSection(result.Issues, MapValidationIssueKind.WindowTile, "sandbox-map-validations-window-tiles-heading");
         AddSection(result.Issues, MapValidationIssueKind.WindowEntity, "sandbox-map-validations-window-entities-heading");
+        AddSection(result.Issues, MapValidationIssueKind.Power, "sandbox-map-validations-power-heading");
     }
 
     private void AddSection(List<MapValidationIssue> issues, MapValidationIssueKind kind, string heading)
@@ -172,7 +176,7 @@ public sealed class MapValidationWindow : DefaultWindow
 
             count++;
             string text;
-            if (kind is MapValidationIssueKind.WallTile or MapValidationIssueKind.DoorTile or
+            if (kind is MapValidationIssueKind.WallTile or MapValidationIssueKind.DoorTile or MapValidationIssueKind.Power or
                 MapValidationIssueKind.WindowTile or MapValidationIssueKind.WindowEntity)
             {
                 var problem = kind switch
@@ -181,6 +185,14 @@ public sealed class MapValidationWindow : DefaultWindow
                     MapValidationIssueKind.DoorTile => Loc.GetString("sandbox-map-validations-door-tile-problem",
                         ("tile", issue.Detail), ("expected", issue.Expected)),
                     MapValidationIssueKind.WindowEntity => Loc.GetString("sandbox-map-validations-window-entity-problem", ("entity", issue.Detail)),
+                    MapValidationIssueKind.Power => Loc.GetString(issue.PowerIssue switch
+                    {
+                        MapValidationPowerIssue.NoNearbyProvider => "sandbox-map-validations-power-no-provider",
+                        MapValidationPowerIssue.NoLowVoltageSource => "sandbox-map-validations-power-no-lv-source",
+                        MapValidationPowerIssue.NoMediumVoltageSource => "sandbox-map-validations-power-no-mv-source",
+                        MapValidationPowerIssue.NoHighVoltageSource => "sandbox-map-validations-power-no-hv-source",
+                        _ => throw new ArgumentOutOfRangeException(nameof(issue.PowerIssue)),
+                    }),
                     _ when issue.WrongTile && issue.MissingGrille =>
                         Loc.GetString("sandbox-map-validations-window-tile-and-grille-problem", ("tile", issue.Detail)),
                     _ when issue.WrongTile => Loc.GetString("sandbox-map-validations-wall-tile-problem", ("tile", issue.Detail)),

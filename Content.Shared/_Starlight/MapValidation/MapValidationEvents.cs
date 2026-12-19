@@ -58,6 +58,16 @@ public enum MapValidationIssueKind : byte
     DoorTile,
     WindowTile,
     WindowEntity,
+    Power,
+}
+
+[Serializable, NetSerializable]
+public enum MapValidationPowerIssue : byte
+{
+    NoNearbyProvider,
+    NoLowVoltageSource,
+    NoMediumVoltageSource,
+    NoHighVoltageSource,
 }
 
 [Serializable, NetSerializable]
@@ -79,7 +89,8 @@ public sealed class MapValidationIssue(
     string detail = "",
     string expected = "",
     bool wrongTile = false,
-    bool missingGrille = false)
+    bool missingGrille = false,
+    MapValidationPowerIssue powerIssue = default)
 {
     public NetEntity Entity = entity;
     public string Name = name;
@@ -99,6 +110,7 @@ public sealed class MapValidationIssue(
     public string Expected = expected;
     public bool WrongTile = wrongTile;
     public bool MissingGrille = missingGrille;
+    public MapValidationPowerIssue PowerIssue = powerIssue;
 }
 
 [Serializable, NetSerializable]

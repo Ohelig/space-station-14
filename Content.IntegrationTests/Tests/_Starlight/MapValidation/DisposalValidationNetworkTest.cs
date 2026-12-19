@@ -195,6 +195,8 @@ public sealed class DisposalValidationNetworkTest : GameTest
         NetEntity foreignWall = default;
         NetEntity shutter = default;
         NetEntity curtain = default;
+        NetEntity windoor = default;
+        NetEntity secureWindoor = default;
         await Server.WaitAssertion(() =>
         {
             Server.ResolveDependency<IAdminManager>().PromoteHost(Pair.Player!);
@@ -202,9 +204,9 @@ public sealed class DisposalValidationNetworkTest : GameTest
             var definitions = Server.ResolveDependency<ITileDefinitionManager>();
             var plating = new Tile(definitions["Plating"].TileId);
             var dark = new Tile(definitions["FloorTechMaintDark"].TileId);
-            for (var x = 0; x <= 15; x++)
+            for (var x = 0; x <= 17; x++)
                 maps.SetTile(map.Grid, map.Grid.Comp, new Vector2i(x, 0), plating);
-            foreach (var x in new[] { 1, 2, 3, 5, 9, 10, 15 })
+            foreach (var x in new[] { 1, 2, 3, 5, 9, 10, 15, 17 })
                 maps.SetTile(map.Grid, map.Grid.Comp, new Vector2i(x, 0), dark);
 
             EntityUid Spawn(string prototype, int x, bool anchor = true)
@@ -245,6 +247,8 @@ public sealed class DisposalValidationNetworkTest : GameTest
             noGrilleWindow = SEntMan.GetNetEntity(Spawn("Window", 13));
             wrongTileWindow = SEntMan.GetNetEntity(Spawn("Window", 15));
             Spawn("Grille", 15);
+            windoor = SEntMan.GetNetEntity(Spawn("Windoor", 16));
+            secureWindoor = SEntMan.GetNetEntity(Spawn("PlasmaWindoorSecureArmoryLocked", 17));
             actor = Spawn("AdminObserver", 14, false);
             Assert.That(Server.PlayerMan.SetAttachedEntity(Pair.Player!, actor), Is.True);
             maps.CreateMap(out var foreignMap);
@@ -272,6 +276,8 @@ public sealed class DisposalValidationNetworkTest : GameTest
             Is.EquivalentTo(new[] { badDoor }));
         Assert.That(result.Issues.Any(i => i.Kind == MapValidationIssueKind.DoorTile && (i.Entity == shutter || i.Entity == curtain)),
             Is.False);
+        Assert.That(result.Issues.Any(i => i.Kind == MapValidationIssueKind.DoorTile &&
+            (i.Entity == windoor || i.Entity == secureWindoor)), Is.False);
         var windowIssue = result.Issues.Single(i => i.Entity == badWindow && i.Kind == MapValidationIssueKind.WindowTile);
         Assert.That(windowIssue.WrongTile && windowIssue.MissingGrille, Is.True);
         windowIssue = result.Issues.Single(i => i.Entity == noGrilleWindow && i.Kind == MapValidationIssueKind.WindowTile);
@@ -326,6 +332,8 @@ public sealed class DisposalValidationNetworkTest : GameTest
         await Pair.RunTicksSync(10);
         Assert.That(result!.Issues.Where(i => i.Kind == MapValidationIssueKind.DoorTile).Select(i => i.Entity),
             Is.EquivalentTo(new[] { goodDoor }));
+        Assert.That(result.Issues.Any(i => i.Kind == MapValidationIssueKind.DoorTile &&
+            (i.Entity == windoor || i.Entity == secureWindoor)), Is.False);
         Assert.That(result.Issues.Any(i => i.Entity == occupiedWindow && i.Kind == MapValidationIssueKind.WindowEntity &&
             i.Detail == "admin observer"), Is.True);
         await Client.WaitPost(() => Client.System<MapValidationSystem>().Teleport(foreignWall));
@@ -405,7 +413,7 @@ public sealed class DisposalValidationNetworkTest : GameTest
             Assert.That(FindControls<RichTextLabel>(window).Any(label => label.GetMessage()?.Contains("air alarms: 2 (max 1)") == true),
                 Is.True);
             var sections = FindControls<Collapsible>(window).ToList();
-            Assert.That(sections, Has.Count.EqualTo(8));
+            Assert.That(sections, Has.Count.EqualTo(9));
             Assert.That(sections.All(section => !section.BodyVisible), Is.True);
             excessive = sections.Single(section => ((CollapsibleHeading) section.Heading!).Title == "Potentially excessive alarm links (1)");
             disposal = sections.Single(section => ((CollapsibleHeading) section.Heading!).Title == "Disposal network verification");
