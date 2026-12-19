@@ -111,7 +111,7 @@ public sealed partial class DecalPlacementSystem : EntitySystem
                 _placing = false;
                 return true;
             }, true))
-            .Bind(EngineKeyFunctions.EditorCancelPlace, new PointerStateInputCmdHandler(
+            .BindBefore(EngineKeyFunctions.EditorCancelPlace, new PointerStateInputCmdHandler( // Starlight - handle decal erasing before engine placement
             (session, coords, uid) =>
             {
                 if (!_active || _erasing)
@@ -136,7 +136,8 @@ public sealed partial class DecalPlacementSystem : EntitySystem
                 _erasing = false;
 
                 return true;
-            }, true)).Register<DecalPlacementSystem>();
+            }, true), typeof(Robust.Client.Placement.PlacementSystem)) // Starlight
+            .Register<DecalPlacementSystem>();
 
         SubscribeLocalEvent<FillActionSlotEvent>(OnFillSlot);
         SubscribeLocalEvent<PlaceDecalActionEvent>(OnPlaceDecalAction);
