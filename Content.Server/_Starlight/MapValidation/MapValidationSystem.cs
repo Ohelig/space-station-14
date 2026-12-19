@@ -7,6 +7,7 @@ using Content.Server._Starlight.Zones;
 using Content.Server.Administration.Managers;
 using Content.Server.Atmos.Monitor.Components;
 using Content.Server.Atmos.Piping.Unary.Components;
+using Content.Server.Construction.Commands;
 using Content.Server.DeviceNetwork.Systems;
 using Content.Server.Sandbox;
 using Content.Shared._Starlight.MapValidation;
@@ -14,6 +15,7 @@ using Content.Shared._Starlight.Zones;
 using Content.Shared.Administration;
 using Content.Shared.DeviceNetwork.Components;
 using Content.Shared.Doors.Components;
+using Content.Shared.Maps;
 using Content.Shared.Tag;
 using Robust.Server.GameObjects;
 using Robust.Shared.Map;
@@ -71,8 +73,15 @@ public sealed partial class MapValidationSystem : EntitySystem
             return;
         }
 
+        if (!_prototypes.TryIndex<ContentTileDefinition>(ev.DoorTile, out var doorTile) || doorTile.Abstract)
+        {
+            SendStatus(args.SenderSession, MapValidationStatus.InvalidTile);
+            return;
+        }
+
         var (issues, incomplete) = Validate(Transform(player).MapID, ev.IgnoreMaintenance, ev.IgnoreExternalAirlocks,
             ev.IgnoreBasicAirlocks, ev.IgnoreMaintenanceAirlocks, ev.IgnoreHighSecurityAirlocks);
+        ValidateStructureTiles(Transform(player).MapID, doorTile, issues);
         RaiseNetworkEvent(new MapValidationResultEvent(MapValidationStatus.Success, incomplete, issues), args.SenderSession);
     }
 
@@ -312,7 +321,8 @@ public sealed partial class MapValidationSystem : EntitySystem
         if (args.SenderSession.AttachedEntity is not { } player ||
             !TryGetEntity(ev.Entity, out var target) ||
             TerminatingOrDeleted(target.Value) ||
-            (!HasComp<FirelockComponent>(target) && !HasComp<AirlockComponent>(target) && !HasComp<GasVentPumpComponent>(target) &&
+            (!HasComp<DoorComponent>(target) && !_tags.HasTag(target.Value, TileWallsCommand.WallTag) &&
+             !_tags.HasTag(target.Value, WindowTag) && !HasComp<GasVentPumpComponent>(target) &&
              !HasComp<GasVentScrubberComponent>(target) && !_tags.HasTag(target.Value, AirSensorTag) &&
              !HasComp<AirAlarmComponent>(target) && !HasComp<FireAlarmComponent>(target)) ||
             Transform(player).MapID == MapId.Nullspace ||

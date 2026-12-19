@@ -13,6 +13,7 @@ using Robust.Shared.GameObjects;
 using Robust.Shared.Input;
 using Robust.Shared.Map;
 using Robust.Shared.Maths;
+using Robust.Shared.Physics.Systems;
 
 namespace Content.IntegrationTests.Tests._Starlight.MapValidation;
 
@@ -174,6 +175,169 @@ public sealed class DisposalValidationNetworkTest : GameTest
     }
 
     [Test]
+    public async Task StructureTilesAndWindowContentsAreValidatedAndNavigable()
+    {
+        var map = await Pair.CreateTestMap();
+        EntityUid actor = default;
+        NetEntity wall = default;
+        NetEntity diagonalWall = default;
+        NetEntity goodDoor = default;
+        NetEntity badDoor = default;
+        NetEntity badWindow = default;
+        NetEntity occupiedWindow = default;
+        NetEntity allowedWindow = default;
+        NetEntity directionalWindow = default;
+        NetEntity diagonalWindow = default;
+        NetEntity brassWindow = default;
+        NetEntity diagonalBarWindow = default;
+        NetEntity noGrilleWindow = default;
+        NetEntity wrongTileWindow = default;
+        NetEntity foreignWall = default;
+        NetEntity shutter = default;
+        NetEntity curtain = default;
+        await Server.WaitAssertion(() =>
+        {
+            Server.ResolveDependency<IAdminManager>().PromoteHost(Pair.Player!);
+            var maps = Server.System<SharedMapSystem>();
+            var definitions = Server.ResolveDependency<ITileDefinitionManager>();
+            var plating = new Tile(definitions["Plating"].TileId);
+            var dark = new Tile(definitions["FloorTechMaintDark"].TileId);
+            for (var x = 0; x <= 15; x++)
+                maps.SetTile(map.Grid, map.Grid.Comp, new Vector2i(x, 0), plating);
+            foreach (var x in new[] { 1, 2, 3, 5, 9, 10, 15 })
+                maps.SetTile(map.Grid, map.Grid.Comp, new Vector2i(x, 0), dark);
+
+            EntityUid Spawn(string prototype, int x, bool anchor = true)
+            {
+                var entity = SEntMan.SpawnAttachedTo(prototype, maps.GridTileToLocal(map.Grid, map.Grid.Comp, new Vector2i(x, 0)));
+                var xform = SEntMan.GetComponent<TransformComponent>(entity);
+                if (anchor && !xform.Anchored)
+                    Server.System<SharedTransformSystem>().AnchorEntity((entity, xform));
+                return entity;
+            }
+
+            Spawn("WallSolid", 0);
+            wall = SEntMan.GetNetEntity(Spawn("WallSolid", 1));
+            diagonalWall = SEntMan.GetNetEntity(Spawn("WallSolidDiagonal", 2));
+            goodDoor = SEntMan.GetNetEntity(Spawn("Airlock", 3));
+            badDoor = SEntMan.GetNetEntity(Spawn("Airlock", 4));
+            badWindow = SEntMan.GetNetEntity(Spawn("Window", 5));
+            Spawn("Window", 6);
+            Spawn("Grille", 6);
+            occupiedWindow = SEntMan.GetNetEntity(Spawn("Window", 7));
+            Spawn("Grille", 7);
+            Spawn("WallSolid", 7);
+            var wrench = Spawn("Wrench", 7, false);
+            Server.System<SharedPhysicsSystem>().SetCanCollide(wrench, false);
+            allowedWindow = SEntMan.GetNetEntity(Spawn("ReinforcedWindow", 8));
+            Spawn("Grille", 8);
+            Spawn("DisposalPipe", 8);
+            Spawn("GasPipeHalf", 8);
+            Spawn("CableHV", 8);
+            Spawn("AirAlarm", 8);
+            Spawn("FireAlarm", 8);
+            shutter = SEntMan.GetNetEntity(Spawn("ShuttersNormal", 8));
+            curtain = SEntMan.GetNetEntity(Spawn("CurtainsBlack", 8));
+            directionalWindow = SEntMan.GetNetEntity(Spawn("WindowDirectional", 9));
+            diagonalWindow = SEntMan.GetNetEntity(Spawn("WindowDiagonal", 10));
+            brassWindow = SEntMan.GetNetEntity(Spawn("WindowBrassDirectional", 11));
+            diagonalBarWindow = SEntMan.GetNetEntity(Spawn("BarWindowDiagonal", 12));
+            noGrilleWindow = SEntMan.GetNetEntity(Spawn("Window", 13));
+            wrongTileWindow = SEntMan.GetNetEntity(Spawn("Window", 15));
+            Spawn("Grille", 15);
+            actor = Spawn("AdminObserver", 14, false);
+            Assert.That(Server.PlayerMan.SetAttachedEntity(Pair.Player!, actor), Is.True);
+            maps.CreateMap(out var foreignMap);
+            var foreignGrid = maps.CreateGridEntity(foreignMap);
+            maps.SetTile(foreignGrid, foreignGrid, Vector2i.Zero, plating);
+            foreignWall = SEntMan.GetNetEntity(SEntMan.SpawnAttachedTo("WallSolid",
+                maps.GridTileToLocal(foreignGrid, foreignGrid, Vector2i.Zero)));
+        });
+
+        MapValidationResultEvent? result = null;
+        MapValidationWindow window = default!;
+        await Client.WaitPost(() =>
+        {
+            var system = Client.System<MapValidationSystem>();
+            system.ResultsReceived += ev => result = ev;
+            window = new MapValidationWindow(system);
+            window.OpenCentered();
+        });
+        await Pair.RunTicksSync(10);
+        Assert.That(result?.Status, Is.EqualTo(MapValidationStatus.Success));
+        Assert.That(result!.Issues.Where(i => i.Kind == MapValidationIssueKind.WallTile).Select(i => i.Entity),
+            Is.EquivalentTo(new[] { wall }));
+        Assert.That(result.Issues.Any(i => i.Entity == diagonalWall && i.Kind == MapValidationIssueKind.WallTile), Is.False);
+        Assert.That(result.Issues.Where(i => i.Kind == MapValidationIssueKind.DoorTile).Select(i => i.Entity),
+            Is.EquivalentTo(new[] { badDoor }));
+        Assert.That(result.Issues.Any(i => i.Kind == MapValidationIssueKind.DoorTile && (i.Entity == shutter || i.Entity == curtain)),
+            Is.False);
+        var windowIssue = result.Issues.Single(i => i.Entity == badWindow && i.Kind == MapValidationIssueKind.WindowTile);
+        Assert.That(windowIssue.WrongTile && windowIssue.MissingGrille, Is.True);
+        windowIssue = result.Issues.Single(i => i.Entity == noGrilleWindow && i.Kind == MapValidationIssueKind.WindowTile);
+        Assert.That(windowIssue.WrongTile, Is.False);
+        Assert.That(windowIssue.MissingGrille, Is.True);
+        windowIssue = result.Issues.Single(i => i.Entity == wrongTileWindow && i.Kind == MapValidationIssueKind.WindowTile);
+        Assert.That(windowIssue.WrongTile, Is.True);
+        Assert.That(windowIssue.MissingGrille, Is.False);
+        var occupants = result.Issues.Where(i => i.Entity == occupiedWindow && i.Kind == MapValidationIssueKind.WindowEntity).ToList();
+        Assert.That(occupants.Count, Is.EqualTo(2), string.Join(", ", occupants.Select(i => i.Detail)));
+        Assert.That(occupants.Any(i => i.Detail.Contains("wall")), Is.True);
+        Assert.That(occupants.Any(i => i.Detail.Contains("wrench")), Is.True);
+        Assert.That(result.Issues.Any(i => (i.Entity == allowedWindow || i.Entity == directionalWindow || i.Entity == diagonalWindow ||
+                                           i.Entity == brassWindow || i.Entity == diagonalBarWindow) &&
+            i.Kind is MapValidationIssueKind.WindowTile or MapValidationIssueKind.WindowEntity), Is.False,
+            string.Join(", ", result.Issues.Where(i => i.Kind is MapValidationIssueKind.WindowTile or MapValidationIssueKind.WindowEntity)
+                .Select(i => $"{i.Name} at {i.X}: {i.Detail}")));
+
+        foreach (var (target, x) in new[] { (wall, 1), (badDoor, 4), (badWindow, 5), (occupiedWindow, 7) })
+        {
+            await Client.WaitPost(() => Client.System<MapValidationSystem>().Teleport(target));
+            await Pair.RunTicksSync(3);
+            await Server.WaitAssertion(() =>
+            {
+                var xform = SEntMan.GetComponent<TransformComponent>(actor);
+                Assert.That(Server.System<SharedMapSystem>().CoordinatesToTile(map.Grid, map.Grid.Comp, xform.Coordinates),
+                    Is.EqualTo(new Vector2i(x, 0)));
+            });
+        }
+
+        Collapsible doorSection = default!;
+        OptionButton tileSelector = default!;
+        await Client.WaitAssertion(() =>
+        {
+            doorSection = FindControls<Collapsible>(window)
+                .Single(c => ((CollapsibleHeading) c.Heading!).Title == "Tiles Under Doors (1)");
+            tileSelector = FindControls<OptionButton>(doorSection).Single();
+            Assert.That(tileSelector.Filterable, Is.True);
+        });
+        await ClickControl(doorSection.Heading!);
+        await ClickControl(tileSelector);
+        Button platingOption = default!;
+        await Client.WaitAssertion(() =>
+        {
+            FindControls<LineEdit>(tileSelector.OptionsScroll).Single().SetText("(Plating)", true);
+            platingOption = FindControls<Button>(tileSelector.OptionsScroll).Single(b => b.Text.EndsWith("(Plating)"));
+            Assert.That(platingOption.Visible, Is.True);
+            Assert.That(FindControls<Button>(tileSelector.OptionsScroll).Count(b => b.Visible), Is.EqualTo(1));
+        });
+        await Pair.RunTicksSync(3);
+        await ClickControl(platingOption);
+        await Pair.RunTicksSync(10);
+        Assert.That(result!.Issues.Where(i => i.Kind == MapValidationIssueKind.DoorTile).Select(i => i.Entity),
+            Is.EquivalentTo(new[] { goodDoor }));
+        Assert.That(result.Issues.Any(i => i.Entity == occupiedWindow && i.Kind == MapValidationIssueKind.WindowEntity &&
+            i.Detail == "admin observer"), Is.True);
+        await Client.WaitPost(() => Client.System<MapValidationSystem>().Teleport(foreignWall));
+        await Pair.RunTicksSync(10);
+        Assert.That(result!.Status, Is.EqualTo(MapValidationStatus.TeleportFailed));
+        await Client.WaitPost(() => Client.System<MapValidationSystem>().Request(false, true, doorTile: "NotATile"));
+        await Pair.RunTicksSync(10);
+        Assert.That(result!.Status, Is.EqualTo(MapValidationStatus.InvalidTile));
+        await Client.WaitPost(window.Close);
+    }
+
+    [Test]
     public async Task AirlockOptionAndSensorWarningsReachClientAndTeleport()
     {
         var map = await Pair.CreateTestMap();
@@ -241,7 +405,7 @@ public sealed class DisposalValidationNetworkTest : GameTest
             Assert.That(FindControls<RichTextLabel>(window).Any(label => label.GetMessage()?.Contains("air alarms: 2 (max 1)") == true),
                 Is.True);
             var sections = FindControls<Collapsible>(window).ToList();
-            Assert.That(sections, Has.Count.EqualTo(4));
+            Assert.That(sections, Has.Count.EqualTo(8));
             Assert.That(sections.All(section => !section.BodyVisible), Is.True);
             excessive = sections.Single(section => ((CollapsibleHeading) section.Heading!).Title == "Potentially excessive alarm links (1)");
             disposal = sections.Single(section => ((CollapsibleHeading) section.Heading!).Title == "Disposal network verification");

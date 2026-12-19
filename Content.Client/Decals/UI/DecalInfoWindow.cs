@@ -8,7 +8,7 @@ using Robust.Shared.Map;
 namespace Content.Client.Decals.UI;
 
 /// <summary>
-/// Lists decals near a clicked point and lets admins delete them or toggle cleanable.
+/// Lists decals near a clicked point and lets admins edit or delete them.
 /// oheligs-mapping-tricks: fork-owned, no upstream conflicts expected. Talks to the server via DecalPlacementSystem.RequestDecalInfo.
 /// </summary>
 public sealed class DecalInfoWindow : DefaultWindow
@@ -47,11 +47,11 @@ public sealed class DecalInfoWindow : DefaultWindow
         Request(DecalInfoOperation.Inspect);
     }
 
-    private void Request(DecalInfoOperation operation, uint id = 0, bool cleanable = false)
+    private void Request(DecalInfoOperation operation, uint id = 0, bool cleanable = false, int zIndex = 0)
     {
         _entries.RemoveAllChildren();
         _entries.AddChild(new Label { Text = Loc.GetString("decal-info-window-loading") });
-        _requestId = _placement.RequestDecalInfo(_coordinates, operation, id, cleanable);
+        _requestId = _placement.RequestDecalInfo(_coordinates, operation, id, cleanable, zIndex);
     }
 
     private void OnDecalInfoReceived(DecalInfoResponseEvent ev)
@@ -100,6 +100,35 @@ public sealed class DecalInfoWindow : DefaultWindow
             cleanable.OnToggled += args => Request(DecalInfoOperation.SetCleanable, id, args.Pressed);
             var delete = new Button { Text = Loc.GetString("decal-info-window-delete") };
             delete.OnPressed += _ => Request(DecalInfoOperation.Delete, id);
+            var depth = new LineEdit { Text = decal.ZIndex.ToString(), HorizontalExpand = true };
+            var depthError = new Label { Text = Loc.GetString("decal-info-window-depth-invalid"), Visible = false };
+            void ApplyDepth(int adjustment = 0)
+            {
+                if (!int.TryParse(depth.Text, out var value))
+                {
+                    depthError.Text = Loc.GetString("decal-info-window-depth-invalid");
+                    depthError.Visible = true;
+                    return;
+                }
+
+                var adjusted = (long) value + adjustment;
+                if (adjusted is < int.MinValue or > int.MaxValue)
+                {
+                    depthError.Text = Loc.GetString("decal-info-window-depth-limit");
+                    depthError.Visible = true;
+                    return;
+                }
+
+                Request(DecalInfoOperation.SetZIndex, id, zIndex: (int) adjusted);
+            }
+
+            depth.OnTextEntered += _ => ApplyDepth();
+            var applyDepth = new Button { Text = Loc.GetString("decal-info-window-depth-apply") };
+            applyDepth.OnPressed += _ => ApplyDepth();
+            var decreaseDepth = new Button { Text = "-" };
+            decreaseDepth.OnPressed += _ => ApplyDepth(-1);
+            var increaseDepth = new Button { Text = "+" };
+            increaseDepth.OnPressed += _ => ApplyDepth(1);
 
             _entries.AddChild(new BoxContainer
             {
@@ -108,6 +137,19 @@ public sealed class DecalInfoWindow : DefaultWindow
                 Children =
                 {
                     details,
+                    new BoxContainer
+                    {
+                        Orientation = BoxContainer.LayoutOrientation.Horizontal,
+                        Children =
+                        {
+                            new Label { Text = Loc.GetString("decal-placer-window-zindex") },
+                            decreaseDepth,
+                            depth,
+                            increaseDepth,
+                            applyDepth,
+                        },
+                    },
+                    depthError,
                     new BoxContainer
                     {
                         Orientation = BoxContainer.LayoutOrientation.Horizontal,

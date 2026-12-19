@@ -4,19 +4,26 @@ using Robust.Shared.Serialization;
 
 namespace Content.Shared._Starlight.MapValidation;
 
+public static class MapValidationDefaults
+{
+    public const string DoorTile = "FloorTechMaintDark";
+}
+
 [Serializable, NetSerializable]
 public sealed class RequestMapValidationEvent(
     bool ignoreMaintenance,
     bool ignoreExternalAirlocks,
     bool ignoreBasicAirlocks,
     bool ignoreMaintenanceAirlocks,
-    bool ignoreHighSecurityAirlocks) : EntityEventArgs
+    bool ignoreHighSecurityAirlocks,
+    string doorTile) : EntityEventArgs
 {
     public bool IgnoreMaintenance = ignoreMaintenance;
     public bool IgnoreExternalAirlocks = ignoreExternalAirlocks;
     public bool IgnoreBasicAirlocks = ignoreBasicAirlocks;
     public bool IgnoreMaintenanceAirlocks = ignoreMaintenanceAirlocks;
     public bool IgnoreHighSecurityAirlocks = ignoreHighSecurityAirlocks;
+    public string DoorTile = doorTile;
 }
 
 [Serializable, NetSerializable]
@@ -38,6 +45,7 @@ public enum MapValidationStatus : byte
     Denied,
     TeleportFailed,
     InvalidGrid,
+    InvalidTile,
 }
 
 [Serializable, NetSerializable]
@@ -46,6 +54,10 @@ public enum MapValidationIssueKind : byte
     Alarm,
     AirlockFirelock,
     ExcessAlarmLinks,
+    WallTile,
+    DoorTile,
+    WindowTile,
+    WindowEntity,
 }
 
 [Serializable, NetSerializable]
@@ -63,7 +75,11 @@ public sealed class MapValidationIssue(
     bool glassDoor = false,
     bool missingFirelock = false,
     bool wrongFirelock = false,
-    List<MapValidationAlarmLink>? linkedAlarms = null)
+    List<MapValidationAlarmLink>? linkedAlarms = null,
+    string detail = "",
+    string expected = "",
+    bool wrongTile = false,
+    bool missingGrille = false)
 {
     public NetEntity Entity = entity;
     public string Name = name;
@@ -79,6 +95,10 @@ public sealed class MapValidationIssue(
     public bool MissingFirelock = missingFirelock;
     public bool WrongFirelock = wrongFirelock;
     public List<MapValidationAlarmLink> LinkedAlarms = linkedAlarms ?? [];
+    public string Detail = detail;
+    public string Expected = expected;
+    public bool WrongTile = wrongTile;
+    public bool MissingGrille = missingGrille;
 }
 
 [Serializable, NetSerializable]

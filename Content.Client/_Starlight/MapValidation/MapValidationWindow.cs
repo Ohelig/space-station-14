@@ -1,9 +1,12 @@
 // oheligs-mapping-tricks-start: fork-owned map validation UI, opened from the SandboxUIController partial.
 // Merge context: results and teleports use the client MapValidationSystem and shared event types.
+using System.Linq;
 using Content.Shared._Starlight.MapValidation;
+using Content.Shared.Maps;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
 using Robust.Client.UserInterface.CustomControls;
+using Robust.Shared.Prototypes;
 
 namespace Content.Client._Starlight.MapValidation;
 
@@ -15,6 +18,8 @@ public sealed class MapValidationWindow : DefaultWindow
     private readonly CheckBox _ignoreBasicAirlocks;
     private readonly CheckBox _ignoreMaintenanceAirlocks;
     private readonly CheckBox _ignoreHighSecurityAirlocks;
+    private readonly OptionButton _doorTile;
+    private readonly List<ContentTileDefinition> _doorTiles;
     private readonly RichTextLabel _status;
     private readonly BoxContainer _results;
     private readonly DisposalValidationPanel _disposals;
@@ -72,6 +77,30 @@ public sealed class MapValidationWindow : DefaultWindow
         CreateResultSection(MapValidationIssueKind.Alarm, "sandbox-map-validations-alarms-heading");
         CreateResultSection(MapValidationIssueKind.ExcessAlarmLinks, "sandbox-map-validations-excess-heading");
         CreateResultSection(MapValidationIssueKind.AirlockFirelock, "sandbox-map-validations-airlocks-heading", airlockOptions);
+        _doorTiles = IoCManager.Resolve<IPrototypeManager>().EnumeratePrototypes<ContentTileDefinition>()
+            .Where(tile => !tile.Abstract)
+            .OrderBy(tile => tile.ID)
+            .ToList();
+        _doorTile = new OptionButton { Filterable = true, HorizontalExpand = true };
+        for (var i = 0; i < _doorTiles.Count; i++)
+        {
+            var tile = _doorTiles[i];
+            var name = string.IsNullOrEmpty(tile.Name) ? tile.ID : Loc.GetString(tile.Name);
+            _doorTile.AddItem($"{name} ({tile.ID})", i);
+        }
+        _doorTile.SelectId(_doorTiles.FindIndex(tile => tile.ID == MapValidationDefaults.DoorTile));
+        _doorTile.OnItemSelected += args =>
+        {
+            _doorTile.SelectId(args.Id);
+            Refresh();
+        };
+        var doorOptions = new BoxContainer { Orientation = BoxContainer.LayoutOrientation.Vertical };
+        doorOptions.AddChild(new Label { Text = Loc.GetString("sandbox-map-validations-door-tile-select") });
+        doorOptions.AddChild(_doorTile);
+        CreateResultSection(MapValidationIssueKind.WallTile, "sandbox-map-validations-wall-tiles-heading");
+        CreateResultSection(MapValidationIssueKind.DoorTile, "sandbox-map-validations-door-tiles-heading", doorOptions);
+        CreateResultSection(MapValidationIssueKind.WindowTile, "sandbox-map-validations-window-tiles-heading");
+        CreateResultSection(MapValidationIssueKind.WindowEntity, "sandbox-map-validations-window-entities-heading");
         var sections = new BoxContainer
         {
             Orientation = BoxContainer.LayoutOrientation.Vertical,
@@ -100,7 +129,7 @@ public sealed class MapValidationWindow : DefaultWindow
             section.Content.RemoveAllChildren();
         _status.SetMessage(Loc.GetString("sandbox-map-validations-loading"));
         _system.Request(_ignoreMaintenance.Pressed, _ignoreExternalAirlocks.Pressed, _ignoreBasicAirlocks.Pressed,
-            _ignoreMaintenanceAirlocks.Pressed, _ignoreHighSecurityAirlocks.Pressed);
+            _ignoreMaintenanceAirlocks.Pressed, _ignoreHighSecurityAirlocks.Pressed, _doorTiles[_doorTile.SelectedId].ID);
     }
 
     private void OnResults(MapValidationResultEvent result)
@@ -111,6 +140,7 @@ public sealed class MapValidationWindow : DefaultWindow
             {
                 MapValidationStatus.NoMap => "sandbox-map-validations-no-map",
                 MapValidationStatus.Denied => "sandbox-map-validations-denied",
+                MapValidationStatus.InvalidTile => "sandbox-map-validations-invalid-tile",
                 _ => "sandbox-map-validations-teleport-failed",
             }));
             return;
@@ -125,6 +155,10 @@ public sealed class MapValidationWindow : DefaultWindow
         AddSection(result.Issues, MapValidationIssueKind.Alarm, "sandbox-map-validations-alarms-heading");
         AddSection(result.Issues, MapValidationIssueKind.ExcessAlarmLinks, "sandbox-map-validations-excess-heading");
         AddSection(result.Issues, MapValidationIssueKind.AirlockFirelock, "sandbox-map-validations-airlocks-heading");
+        AddSection(result.Issues, MapValidationIssueKind.WallTile, "sandbox-map-validations-wall-tiles-heading");
+        AddSection(result.Issues, MapValidationIssueKind.DoorTile, "sandbox-map-validations-door-tiles-heading");
+        AddSection(result.Issues, MapValidationIssueKind.WindowTile, "sandbox-map-validations-window-tiles-heading");
+        AddSection(result.Issues, MapValidationIssueKind.WindowEntity, "sandbox-map-validations-window-entities-heading");
     }
 
     private void AddSection(List<MapValidationIssue> issues, MapValidationIssueKind kind, string heading)
@@ -138,7 +172,24 @@ public sealed class MapValidationWindow : DefaultWindow
 
             count++;
             string text;
-            if (kind == MapValidationIssueKind.AirlockFirelock)
+            if (kind is MapValidationIssueKind.WallTile or MapValidationIssueKind.DoorTile or
+                MapValidationIssueKind.WindowTile or MapValidationIssueKind.WindowEntity)
+            {
+                var problem = kind switch
+                {
+                    MapValidationIssueKind.WallTile => Loc.GetString("sandbox-map-validations-wall-tile-problem", ("tile", issue.Detail)),
+                    MapValidationIssueKind.DoorTile => Loc.GetString("sandbox-map-validations-door-tile-problem",
+                        ("tile", issue.Detail), ("expected", issue.Expected)),
+                    MapValidationIssueKind.WindowEntity => Loc.GetString("sandbox-map-validations-window-entity-problem", ("entity", issue.Detail)),
+                    _ when issue.WrongTile && issue.MissingGrille =>
+                        Loc.GetString("sandbox-map-validations-window-tile-and-grille-problem", ("tile", issue.Detail)),
+                    _ when issue.WrongTile => Loc.GetString("sandbox-map-validations-wall-tile-problem", ("tile", issue.Detail)),
+                    _ => Loc.GetString("sandbox-map-validations-window-grille-problem"),
+                };
+                text = Loc.GetString("sandbox-map-validations-airlock-row",
+                    ("name", issue.Name), ("grid", issue.Grid), ("x", issue.X), ("y", issue.Y), ("problem", problem));
+            }
+            else if (kind == MapValidationIssueKind.AirlockFirelock)
             {
                 var problem = issue.GlassDoor
                     ? issue.WrongFirelock

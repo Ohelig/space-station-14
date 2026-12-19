@@ -148,10 +148,10 @@ public sealed partial class DecalPlacementSystem : EntitySystem
 
     public void SetInspecting(bool inspecting) => _inspecting = inspecting;
 
-    public int RequestDecalInfo(NetCoordinates coordinates, DecalInfoOperation operation, uint decalId = 0, bool cleanable = false)
+    public int RequestDecalInfo(NetCoordinates coordinates, DecalInfoOperation operation, uint decalId = 0, bool cleanable = false, int zIndex = 0)
     {
         var id = ++_infoRequestId;
-        RaiseNetworkEvent(new RequestDecalInfoEvent(id, coordinates, operation, decalId, cleanable));
+        RaiseNetworkEvent(new RequestDecalInfoEvent(id, coordinates, operation, decalId, cleanable, zIndex));
         return id;
     }
 

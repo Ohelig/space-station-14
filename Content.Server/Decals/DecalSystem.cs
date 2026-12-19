@@ -375,8 +375,7 @@ namespace Content.Server.Decals
             }
         }
 
-        // oheligs-mapping-tricks: decal inspector. Admin (Spawn flag) only; inspects, deletes or toggles cleanable on decals near a point.
-        // Merge hint: self-contained; if upstream renames RemoveDecal/SetDecalCleanable/GetDecalsInRange, adapt the calls here.
+        // oheligs-mapping-tricks: decal inspector. Admin (Spawn flag) only; inspects and edits decals near a point.
         private void OnDecalInfoRequest(RequestDecalInfoEvent ev, EntitySessionEventArgs eventArgs)
         {
             if (eventArgs.SenderSession is not { } session)
@@ -399,7 +398,7 @@ namespace Content.Server.Decals
             }
 
             var decals = GetDecalsInRange(gridId, coordinates.Position);
-            if (ev.Operation is DecalInfoOperation.Delete or DecalInfoOperation.SetCleanable)
+            if (ev.Operation is DecalInfoOperation.Delete or DecalInfoOperation.SetCleanable or DecalInfoOperation.SetZIndex)
             {
                 Decal? selected = null;
                 foreach (var (id, decal) in decals)
@@ -417,17 +416,28 @@ namespace Content.Server.Decals
                     return;
                 }
 
-                var changed = ev.Operation == DecalInfoOperation.Delete
-                    ? RemoveDecal(gridId, ev.DecalId)
-                    : SetDecalCleanable(gridId, ev.DecalId, ev.Cleanable);
+                var changed = ev.Operation switch
+                {
+                    DecalInfoOperation.Delete => RemoveDecal(gridId, ev.DecalId),
+                    DecalInfoOperation.SetCleanable => SetDecalCleanable(gridId, ev.DecalId, ev.Cleanable),
+                    DecalInfoOperation.SetZIndex => SetDecalZIndex(gridId, ev.DecalId, ev.ZIndex),
+                    _ => false,
+                };
                 if (!changed)
                 {
                     Reply(DecalInfoStatus.DecalNotFound, new());
                     return;
                 }
 
+                var action = ev.Operation switch
+                {
+                    DecalInfoOperation.Delete => "removed",
+                    DecalInfoOperation.SetCleanable => $"set cleanable to {ev.Cleanable} on",
+                    DecalInfoOperation.SetZIndex => $"set draw depth to {ev.ZIndex} on",
+                    _ => throw new InvalidOperationException($"Unexpected decal info operation: {ev.Operation}"),
+                };
                 _adminLogger.Add(LogType.CrayonDraw, LogImpact.Low,
-                    $"{session.Name} {(ev.Operation == DecalInfoOperation.Delete ? "removed" : $"set cleanable to {ev.Cleanable} on")} a {selected.Color} {selected.Id} at {ev.Coordinates}");
+                    $"{session.Name} {action} a {selected.Color} {selected.Id} at {ev.Coordinates}");
                 decals = GetDecalsInRange(gridId, coordinates.Position);
             }
             else if (ev.Operation != DecalInfoOperation.Inspect)

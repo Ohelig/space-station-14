@@ -20,6 +20,9 @@ decal-info-window-details = {$id} (#{$index})
     Color: {$color} | Rotation: {$rotation}° | Draw Depth: {$depth}
     Position: {$position}
 decal-info-window-default-color = Default
+decal-info-window-depth-apply = Apply
+decal-info-window-depth-invalid = Enter a valid whole number for draw depth.
+decal-info-window-depth-limit = Draw depth cannot be adjusted beyond the integer limit.
 decal-info-window-cleanable = Cleanable
 decal-info-window-delete = Delete
 palette-color-picker-window-title = Palettes

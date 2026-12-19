@@ -27,9 +27,10 @@ public sealed class MapValidationSystem : EntitySystem
         bool ignoreExternalAirlocks,
         bool ignoreBasicAirlocks = false,
         bool ignoreMaintenanceAirlocks = false,
-        bool ignoreHighSecurityAirlocks = false)
+        bool ignoreHighSecurityAirlocks = false,
+        string doorTile = MapValidationDefaults.DoorTile)
         => RaiseNetworkEvent(new RequestMapValidationEvent(ignoreMaintenance, ignoreExternalAirlocks,
-            ignoreBasicAirlocks, ignoreMaintenanceAirlocks, ignoreHighSecurityAirlocks));
+            ignoreBasicAirlocks, ignoreMaintenanceAirlocks, ignoreHighSecurityAirlocks, doorTile));
 
     public void Teleport(NetEntity entity) => RaiseNetworkEvent(new MapValidationTeleportEvent(entity));
     public void RequestDisposalGrids() => RaiseNetworkEvent(new RequestDisposalGridsEvent());

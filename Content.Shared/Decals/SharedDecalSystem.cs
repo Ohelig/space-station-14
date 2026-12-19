@@ -157,6 +157,7 @@ namespace Content.Shared.Decals
         Inspect,
         Delete,
         SetCleanable,
+        SetZIndex,
     }
 
     [Serializable, NetSerializable]
@@ -165,13 +166,15 @@ namespace Content.Shared.Decals
         NetCoordinates coordinates,
         DecalInfoOperation operation,
         uint decalId = 0,
-        bool cleanable = false) : EntityEventArgs
+        bool cleanable = false,
+        int zIndex = 0) : EntityEventArgs
     {
         public int RequestId = requestId;
         public NetCoordinates Coordinates = coordinates;
         public DecalInfoOperation Operation = operation;
         public uint DecalId = decalId;
         public bool Cleanable = cleanable;
+        public int ZIndex = zIndex;
     }
 
     [Serializable, NetSerializable]
