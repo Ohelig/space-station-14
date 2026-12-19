@@ -11,6 +11,7 @@ public sealed class DisposalValidationPanel : BoxContainer
     private readonly MapValidationSystem _system;
     private readonly OptionButton _grids;
     private readonly Button _verify;
+    private readonly CheckBox _ignoreToilets;
     private readonly RichTextLabel _status;
     private readonly BoxContainer _lines;
     private List<DisposalGrid> _available = [];
@@ -30,22 +31,17 @@ public sealed class DisposalValidationPanel : BoxContainer
         {
             _grids.SelectId(args.Id);
             _selected = _available[args.Id].Entity;
-            _lines.RemoveAllChildren();
-            _status.SetMessage(Loc.GetString("sandbox-map-validations-disposals-ready"));
+            Verify();
         };
         controls.AddChild(_grids);
         _verify = new Button { Text = Loc.GetString("sandbox-map-validations-disposals-run"), Disabled = true };
-        _verify.OnPressed += _ =>
-        {
-            if (_selected is not { } grid)
-                return;
-            _lines.RemoveAllChildren();
-            _status.SetMessage(Loc.GetString("sandbox-map-validations-loading"));
-            _system.VerifyDisposals(grid);
-        };
+        _verify.OnPressed += _ => Verify();
         controls.AddChild(_verify);
         AddChild(controls);
 
+        _ignoreToilets = new CheckBox { Text = Loc.GetString("sandbox-map-validations-disposals-ignore-toilets") };
+        _ignoreToilets.OnToggled += _ => Verify();
+        AddChild(_ignoreToilets);
         AddChild(_status);
         AddChild(_lines);
 
@@ -67,6 +63,16 @@ public sealed class DisposalValidationPanel : BoxContainer
         _lines.RemoveAllChildren();
         _status.SetMessage(Loc.GetString("sandbox-map-validations-loading"));
         _system.RequestDisposalGrids();
+    }
+
+    private void Verify()
+    {
+        if (_selected is not { } grid || _grids.Disabled)
+            return;
+
+        _lines.RemoveAllChildren();
+        _status.SetMessage(Loc.GetString("sandbox-map-validations-loading"));
+        _system.VerifyDisposals(grid, _ignoreToilets.Pressed);
     }
 
     private void OnGrids(DisposalGridsEvent ev)
@@ -104,7 +110,7 @@ public sealed class DisposalValidationPanel : BoxContainer
         _selected = _available[selected].Entity;
         _grids.Disabled = false;
         _verify.Disabled = false;
-        _status.SetMessage(Loc.GetString("sandbox-map-validations-disposals-ready"));
+        Verify();
     }
 
     private void OnResults(DisposalValidationResultEvent ev)

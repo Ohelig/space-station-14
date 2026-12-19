@@ -33,7 +33,8 @@ public sealed class MapValidationSystem : EntitySystem
 
     public void Teleport(NetEntity entity) => RaiseNetworkEvent(new MapValidationTeleportEvent(entity));
     public void RequestDisposalGrids() => RaiseNetworkEvent(new RequestDisposalGridsEvent());
-    public void VerifyDisposals(NetEntity grid) => RaiseNetworkEvent(new RequestDisposalValidationEvent(grid));
+    public void VerifyDisposals(NetEntity grid, bool ignoreToilets = false)
+        => RaiseNetworkEvent(new RequestDisposalValidationEvent(grid, ignoreToilets));
     public void TeleportDisposal(NetEntity grid, Vector2i tile) => RaiseNetworkEvent(new DisposalValidationTeleportEvent(grid, tile));
 }
 // oheligs-mapping-tricks-end

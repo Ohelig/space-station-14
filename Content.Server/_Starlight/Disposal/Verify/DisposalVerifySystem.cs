@@ -3,6 +3,7 @@ using Content.Shared.Conveyor;
 using Content.Shared.Disposal.Components;
 using Content.Shared.Disposal.Tube;
 using Content.Shared.Pinpointer;
+using Content.Shared.Toilet.Components;
 using Robust.Shared.Map.Components;
 
 namespace Content.Server._Starlight.Disposal.Verify;
@@ -24,7 +25,7 @@ public sealed partial class DisposalVerifySystem : EntitySystem
 
     private sealed record Tube(EntityUid Uid, Vector2i Tile, Direction[] Exits, HashSet<string>? RouterTags, string? Tagger, bool Entry);
 
-    private sealed record Unit(Vector2i Tile, string Name, string? Tag, bool Mail);
+    private sealed record Unit(Vector2i Tile, string Name, string? Tag, bool Mail, bool Toilet);
 
     // oheligs-mapping-tricks: retain the route stop for UI teleport targets.
     private sealed record MailFailure(Vector2i Source, string SourceTag, string Destination, string Reason, Vector2i Stopped);
@@ -80,7 +81,7 @@ public sealed partial class DisposalVerifySystem : EntitySystem
         public bool Success => Errors.Count == 0 && MailRoutesFailed == 0 && TrashRoutesFailed == 0;
     }
 
-    public Report Verify(EntityUid gridUid)
+    public Report Verify(EntityUid gridUid, bool ignoreToilets = false)
     {
         var report = new Report();
         if (!TryComp(gridUid, out MapGridComponent? grid))
@@ -114,7 +115,8 @@ public sealed partial class DisposalVerifySystem : EntitySystem
                 continue;
 
             var mail = TryComp(uid, out MailingUnitComponent? mailing);
-            units.Add(new Unit(_map.CoordinatesToTile(gridUid, grid, xform.Coordinates), MetaData(uid).EntityName, mailing?.Tag, mail));
+            units.Add(new Unit(_map.CoordinatesToTile(gridUid, grid, xform.Coordinates), MetaData(uid).EntityName,
+                mailing?.Tag, mail, HasComp<ToiletComponent>(uid)));
         }
 
         var unitTiles = units.Select(u => u.Tile).ToHashSet();
@@ -140,6 +142,9 @@ public sealed partial class DisposalVerifySystem : EntitySystem
             return report;
 
         report.DisposalsEnd = end.Tile;
+
+        if (ignoreToilets)
+            units.RemoveAll(unit => unit.Toilet);
 
         var taggerTags = tubes.Values.SelectMany(l => l).Where(t => t.Tagger != null).Select(t => t.Tagger!).ToHashSet();
         VerifyTrash(tubes, units, end, taggerTags, report);

@@ -118,9 +118,10 @@ public sealed class DisposalGrid(NetEntity entity, string name)
 }
 
 [Serializable, NetSerializable]
-public sealed class RequestDisposalValidationEvent(NetEntity grid) : EntityEventArgs
+public sealed class RequestDisposalValidationEvent(NetEntity grid, bool ignoreToilets) : EntityEventArgs
 {
     public NetEntity Grid = grid;
+    public bool IgnoreToilets = ignoreToilets;
 }
 
 [Serializable, NetSerializable]

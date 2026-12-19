@@ -66,6 +66,8 @@ public sealed class DisposalValidationNetworkTest : GameTest
         await Pair.RunTicksSync(10);
         Assert.That(grids?.Status, Is.EqualTo(MapValidationStatus.Success));
         Assert.That(grids!.Grids.Any(g => g.Entity == grid), Is.True);
+        Assert.That(result?.Status, Is.EqualTo(MapValidationStatus.Success));
+        Assert.That(result!.Lines.Any(line => line.Tiles.Contains(destination)), Is.True);
         await Client.WaitAssertion(() =>
             Assert.That(FindControls<Button>(panel).Single(button => button.Text == "Verify disposals").Disabled, Is.False));
 
@@ -98,7 +100,7 @@ public sealed class DisposalValidationNetworkTest : GameTest
                 Is.EqualTo(destination));
         });
 
-        await Client.WaitPost(() => panel.Refresh());
+        await Client.WaitPost(() => Client.System<MapValidationSystem>().VerifyDisposals(otherGrid));
         await Pair.RunTicksSync(10);
         await Client.WaitPost(() => Client.System<MapValidationSystem>().TeleportDisposal(grid, destination));
         await Pair.RunTicksSync(10);
@@ -109,6 +111,66 @@ public sealed class DisposalValidationNetworkTest : GameTest
         await Pair.RunTicksSync(10);
         Assert.That(result?.Status, Is.EqualTo(MapValidationStatus.Denied));
         await Client.WaitPost(panel.Shutdown);
+    }
+
+    [Test]
+    public async Task DisposalValidationRunsOnOpenAndFiltersAllToilets()
+    {
+        var map = await Pair.CreateTestMap();
+        await Server.WaitAssertion(() =>
+        {
+            Server.ResolveDependency<IAdminManager>().PromoteHost(Pair.Player!);
+            var maps = Server.System<SharedMapSystem>();
+            for (var x = 0; x < 5; x++)
+                maps.SetTile(map.Grid, map.Grid.Comp, new Vector2i(x, 0), map.Tile.Tile);
+
+            EntityUid Spawn(string prototype, int x) =>
+                SEntMan.SpawnAttachedTo(prototype, maps.GridTileToLocal(map.Grid, map.Grid.Comp, new Vector2i(x, 0)));
+            Spawn("DisposalTrunk", 0);
+            Spawn("ToiletEmpty", 0);
+            Spawn("DisposalTrunk", 1);
+            Spawn("ToiletGoldenDirtyWater", 1);
+            Spawn("DisposalUnit", 2);
+            Spawn("DisposalTrunk", 3);
+            Assert.That(Server.PlayerMan.SetAttachedEntity(Pair.Player!, Spawn("AdminObserver", 4)), Is.True);
+        });
+
+        DisposalValidationResultEvent? result = null;
+        MapValidationWindow window = default!;
+        await Client.WaitPost(() =>
+        {
+            var system = Client.System<MapValidationSystem>();
+            system.DisposalResultsReceived += ev => result = ev;
+            window = new MapValidationWindow(system);
+            window.OpenCentered();
+        });
+        await Pair.RunTicksSync(10);
+        Assert.That(result?.Status, Is.EqualTo(MapValidationStatus.Success));
+        Assert.That(result!.Lines.Count(line => line.Text.Contains("does not reach disposals")), Is.EqualTo(3));
+        Assert.That(result.Lines.Any(line => line.Text.Contains("Checked 3 disposal units")), Is.True);
+
+        Collapsible section = default!;
+        CheckBox ignoreToilets = default!;
+        await Client.WaitAssertion(() =>
+        {
+            section = FindControls<Collapsible>(window)
+                .Single(c => ((CollapsibleHeading) c.Heading!).Title == "Disposal network verification");
+            ignoreToilets = FindControls<CheckBox>(section).Single(c => c.Text == "Ignore toilets");
+            Assert.That(ignoreToilets.Pressed, Is.False);
+        });
+        await ClickControl(section.Heading!);
+        await ClickControl(ignoreToilets);
+        await Pair.RunTicksSync(10);
+        Assert.That(result!.Lines.Any(line => line.IsError), Is.False);
+        Assert.That(result.Lines.Count(line => line.Text.Contains("does not reach disposals")), Is.EqualTo(1));
+        Assert.That(result.Lines.Single(line => line.Text.Contains("does not reach disposals")).Tiles,
+            Does.Contain(new Vector2i(2, 0)));
+        Assert.That(result.Lines.Any(line => line.Text.Contains("Checked 1 disposal units")), Is.True);
+
+        await ClickControl(ignoreToilets);
+        await Pair.RunTicksSync(10);
+        Assert.That(result!.Lines.Count(line => line.Text.Contains("does not reach disposals")), Is.EqualTo(3));
+        await Client.WaitPost(window.Close);
     }
 
     [Test]

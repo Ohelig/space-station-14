@@ -73,7 +73,7 @@ public sealed partial class MapValidationSystem
             return;
         }
 
-        var lines = _disposalVerify.Verify(grid).GetOutputLines()
+        var lines = _disposalVerify.Verify(grid, ev.IgnoreToilets).GetOutputLines()
             .Select(line => new DisposalValidationLine(line.Text, line.IsError, line.Tiles))
             .ToList();
         _disposalTargets[session.UserId] = (grid, lines.SelectMany(line => line.Tiles).ToHashSet());
