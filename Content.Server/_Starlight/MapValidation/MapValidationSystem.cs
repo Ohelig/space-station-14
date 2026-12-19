@@ -9,7 +9,6 @@ using Content.Server.Atmos.Monitor.Components;
 using Content.Server.Atmos.Piping.Unary.Components;
 using Content.Server.Construction.Commands;
 using Content.Server.DeviceNetwork.Systems;
-using Content.Server.Power.Components;
 using Content.Server.Sandbox;
 using Content.Shared._Starlight.MapValidation;
 using Content.Shared._Starlight.Zones;
@@ -84,6 +83,7 @@ public sealed partial class MapValidationSystem : EntitySystem
             ev.IgnoreBasicAirlocks, ev.IgnoreMaintenanceAirlocks, ev.IgnoreHighSecurityAirlocks);
         ValidateStructureTiles(Transform(player).MapID, doorTile, issues);
         ValidatePower(Transform(player).MapID, issues);
+        ValidateDuplicates(Transform(player).MapID, issues);
         RaiseNetworkEvent(new MapValidationResultEvent(MapValidationStatus.Success, incomplete, issues), args.SenderSession);
     }
 
@@ -323,7 +323,7 @@ public sealed partial class MapValidationSystem : EntitySystem
         if (args.SenderSession.AttachedEntity is not { } player ||
             !TryGetEntity(ev.Entity, out var target) ||
             TerminatingOrDeleted(target.Value) ||
-            (!(HasComp<ApcPowerReceiverComponent>(target) && Transform(target.Value).Anchored) &&
+            (!Transform(target.Value).Anchored &&
              !HasComp<DoorComponent>(target) && !_tags.HasTag(target.Value, TileWallsCommand.WallTag) &&
              !_tags.HasTag(target.Value, WindowTag) && !HasComp<GasVentPumpComponent>(target) &&
              !HasComp<GasVentScrubberComponent>(target) && !_tags.HasTag(target.Value, AirSensorTag) &&

@@ -4,6 +4,7 @@ using Content.Server.Stack;
 using Content.Shared.Database;
 using Content.Shared.DoAfter;
 using Content.Shared.Interaction;
+using Content.Shared.Power;
 using Robust.Shared.Map;
 using CableCuttingFinishedEvent = Content.Shared.Tools.Systems.CableCuttingFinishedEvent;
 using SharedToolSystem = Content.Shared.Tools.Systems.SharedToolSystem;
@@ -16,6 +17,8 @@ public sealed partial class CableSystem : EntitySystem
     [Dependency] private SharedToolSystem _toolSystem = default!;
     [Dependency] private StackSystem _stack = default!;
     [Dependency] private ElectrocutionSystem _electrocutionSystem = default!;
+
+    public CableType GetCableType(CableComponent cable) => cable.CableType;
 
     public override void Initialize()
     {

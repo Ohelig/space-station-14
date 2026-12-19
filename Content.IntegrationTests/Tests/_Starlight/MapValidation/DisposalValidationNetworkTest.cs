@@ -413,7 +413,7 @@ public sealed class DisposalValidationNetworkTest : GameTest
             Assert.That(FindControls<RichTextLabel>(window).Any(label => label.GetMessage()?.Contains("air alarms: 2 (max 1)") == true),
                 Is.True);
             var sections = FindControls<Collapsible>(window).ToList();
-            Assert.That(sections, Has.Count.EqualTo(9));
+            Assert.That(sections, Has.Count.EqualTo(10));
             Assert.That(sections.All(section => !section.BodyVisible), Is.True);
             excessive = sections.Single(section => ((CollapsibleHeading) section.Heading!).Title == "Potentially excessive alarm links (1)");
             disposal = sections.Single(section => ((CollapsibleHeading) section.Heading!).Title == "Disposal network verification");

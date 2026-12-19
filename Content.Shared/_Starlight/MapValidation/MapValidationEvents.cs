@@ -59,6 +59,7 @@ public enum MapValidationIssueKind : byte
     WindowTile,
     WindowEntity,
     Power,
+    Duplicate,
 }
 
 [Serializable, NetSerializable]

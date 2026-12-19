@@ -104,6 +104,9 @@ public sealed class MapValidationWindow : DefaultWindow
         var powerOptions = new RichTextLabel { HorizontalExpand = true };
         powerOptions.SetMessage(Loc.GetString("sandbox-map-validations-power-note"));
         CreateResultSection(MapValidationIssueKind.Power, "sandbox-map-validations-power-heading", powerOptions);
+        var duplicateOptions = new RichTextLabel { HorizontalExpand = true };
+        duplicateOptions.SetMessage(Loc.GetString("sandbox-map-validations-duplicate-note"));
+        CreateResultSection(MapValidationIssueKind.Duplicate, "sandbox-map-validations-duplicate-heading", duplicateOptions);
         var sections = new BoxContainer
         {
             Orientation = BoxContainer.LayoutOrientation.Vertical,
@@ -163,6 +166,7 @@ public sealed class MapValidationWindow : DefaultWindow
         AddSection(result.Issues, MapValidationIssueKind.WindowTile, "sandbox-map-validations-window-tiles-heading");
         AddSection(result.Issues, MapValidationIssueKind.WindowEntity, "sandbox-map-validations-window-entities-heading");
         AddSection(result.Issues, MapValidationIssueKind.Power, "sandbox-map-validations-power-heading");
+        AddSection(result.Issues, MapValidationIssueKind.Duplicate, "sandbox-map-validations-duplicate-heading");
     }
 
     private void AddSection(List<MapValidationIssue> issues, MapValidationIssueKind kind, string heading)
@@ -177,6 +181,7 @@ public sealed class MapValidationWindow : DefaultWindow
             count++;
             string text;
             if (kind is MapValidationIssueKind.WallTile or MapValidationIssueKind.DoorTile or MapValidationIssueKind.Power or
+                MapValidationIssueKind.Duplicate or
                 MapValidationIssueKind.WindowTile or MapValidationIssueKind.WindowEntity)
             {
                 var problem = kind switch
@@ -185,6 +190,7 @@ public sealed class MapValidationWindow : DefaultWindow
                     MapValidationIssueKind.DoorTile => Loc.GetString("sandbox-map-validations-door-tile-problem",
                         ("tile", issue.Detail), ("expected", issue.Expected)),
                     MapValidationIssueKind.WindowEntity => Loc.GetString("sandbox-map-validations-window-entity-problem", ("entity", issue.Detail)),
+                    MapValidationIssueKind.Duplicate => Loc.GetString("sandbox-map-validations-duplicate-problem", ("entity", issue.Detail)),
                     MapValidationIssueKind.Power => Loc.GetString(issue.PowerIssue switch
                     {
                         MapValidationPowerIssue.NoNearbyProvider => "sandbox-map-validations-power-no-provider",
