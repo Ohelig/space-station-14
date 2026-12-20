@@ -28,11 +28,13 @@ namespace Content.Server.Power.EntitySystems
 
         #region Provider
 
+        // oheligs-mapping-tricks-start: map power validation needs provider and receiver ranges before mapinit.
         public int GetTransferRange(ExtensionCableProviderComponent provider) => provider.TransferRange;
 
         public int GetReceptionRange(ExtensionCableReceiverComponent receiver) => receiver.ReceptionRange;
 
         public bool IsConnectable(ExtensionCableProviderComponent provider) => provider.Connectable;
+        // oheligs-mapping-tricks-end
 
         public void SetProviderTransferRange(EntityUid uid, int range, ExtensionCableProviderComponent? provider = null)
         {

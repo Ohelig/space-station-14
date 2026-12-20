@@ -1,3 +1,5 @@
+// oheligs-mapping-tricks: fork-owned atmosphere device validation for freezer markers and auto-mode links.
+// Merge context: invoked by the pipe and alarm validators in the other MapValidationSystem partials.
 using Content.Server.Atmos.Components;
 using Content.Server.Atmos.Monitor.Components;
 using Content.Server.Atmos.Piping.Unary.Components;

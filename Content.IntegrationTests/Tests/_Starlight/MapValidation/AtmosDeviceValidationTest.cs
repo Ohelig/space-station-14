@@ -1,3 +1,4 @@
+// oheligs-mapping-tricks: fork-owned coverage for freezer and linked atmosphere device validation.
 #nullable enable
 using System.Collections.Generic;
 using System.Linq;

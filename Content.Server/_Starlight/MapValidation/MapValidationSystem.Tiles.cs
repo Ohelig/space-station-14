@@ -1,3 +1,5 @@
+// oheligs-mapping-tricks: fork-owned wall, door, and window tile validation and authorized fixes.
+// Merge context: keep tile-fix revalidation and the shared request/result contract aligned with the client.
 using System.Linq;
 using Content.Server.Construction.Commands;
 using Content.Shared._Starlight.MapValidation;

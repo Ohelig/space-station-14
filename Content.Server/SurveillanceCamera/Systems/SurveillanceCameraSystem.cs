@@ -83,7 +83,7 @@ public sealed partial class SurveillanceCameraSystem : SharedSurveillanceCameraS
             {
                 { DeviceNetworkConstants.Command, string.Empty },
                 { CameraAddressData, deviceNet.Address },
-                { CameraNameData, GetDisplayName(uid, component).Name },
+                { CameraNameData, GetDisplayName(uid, component).Name }, // oheligs-mapping-tricks: share UI name rules with map validation
                 { CameraSubnetData, null }
             };
 
@@ -217,7 +217,7 @@ public sealed partial class SurveillanceCameraSystem : SharedSurveillanceCameraS
             }
         }
 
-        var name = GetDisplayName(uid, camera).Name;
+        var name = GetDisplayName(uid, camera).Name; // oheligs-mapping-tricks: share UI name rules with map validation
         var state = new SurveillanceCameraSetupBoundUiState(name, deviceNet.ReceiveFrequency ?? 0,
             camera.AvailableNetworks, camera.NameSet, camera.NetworkSet);
         _userInterface.SetUiState(uid, SurveillanceCameraSetupUiKey.Camera, state);

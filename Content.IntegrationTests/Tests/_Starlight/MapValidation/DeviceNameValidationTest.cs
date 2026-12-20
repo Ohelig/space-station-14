@@ -1,3 +1,4 @@
+// oheligs-mapping-tricks: fork-owned coverage for default and duplicate device names before map initialization.
 #nullable enable
 using System.Collections.Generic;
 using System.Linq;

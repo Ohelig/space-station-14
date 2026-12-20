@@ -8,6 +8,7 @@ namespace Content.Shared.SurveillanceCamera.Components;
 [Access(typeof(SharedSurveillanceCameraSystem))]
 public sealed partial class SurveillanceCameraComponent : Component
 {
+    // oheligs-mapping-tricks: map name validation must use the same default as camera setup.
     public const string DefaultCameraId = "camera";
 
     /// <summary>
@@ -39,7 +40,7 @@ public sealed partial class SurveillanceCameraComponent : Component
     // to change/set this so mapping these in isn't
     // the most terrible thing possible.
     [DataField("id")]
-    public string CameraId = DefaultCameraId;
+    public string CameraId = DefaultCameraId; // oheligs-mapping-tricks: shared validation default
 
     /// <summary>
     /// If true, instead of showing the camera id it will show the entity name

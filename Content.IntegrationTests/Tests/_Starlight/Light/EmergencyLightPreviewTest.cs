@@ -1,3 +1,4 @@
+// oheligs-mapping-tricks: fork-owned coverage for the client-side emergency light mapping preview.
 using Content.Client._Starlight.Light;
 using Content.IntegrationTests.Fixtures;
 using Content.Shared._Starlight.Light.BackupLight;

@@ -1,3 +1,4 @@
+// oheligs-mapping-tricks: fork-owned coverage for pre-mapinit power paths and provider ranges.
 #nullable enable
 using System.Collections.Generic;
 using System.Linq;

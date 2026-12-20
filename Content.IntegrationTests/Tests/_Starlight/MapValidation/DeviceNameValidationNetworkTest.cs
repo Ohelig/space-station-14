@@ -1,3 +1,4 @@
+// oheligs-mapping-tricks: fork-owned network and UI coverage for map device name validation.
 using System.Collections.Generic;
 using System.Linq;
 using Content.Client._Starlight.MapValidation;

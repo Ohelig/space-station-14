@@ -1,3 +1,4 @@
+// oheligs-mapping-tricks: fork-owned network, teleport, and UI coverage for pipe and docking validation.
 #nullable enable
 using System.Collections.Generic;
 using System.Linq;

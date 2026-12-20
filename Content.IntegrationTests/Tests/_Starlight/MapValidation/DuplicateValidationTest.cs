@@ -1,3 +1,4 @@
+// oheligs-mapping-tricks: fork-owned coverage for duplicate anchored entities and their exceptions.
 #nullable enable
 using System.Collections.Generic;
 using System.Linq;

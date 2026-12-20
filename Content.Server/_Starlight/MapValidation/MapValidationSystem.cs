@@ -1,7 +1,7 @@
 // oheligs-mapping-tricks-start: fork-owned sandbox map validation.
-// Merge context: the client window and shared events request checks of alarm device allowlists,
-// room/maintenance topology and airlock/firelock coverage, plus authorized same-map teleports.
-// Keep these integrations aligned with upstream sandbox permissions, zones and door prototypes.
+// Merge context: orchestrates alarm and firelock checks plus the tiles, power, duplicate, name,
+// pipes, docking, atmosphere, and disposal partials. Keep shared events, authorized teleports and
+// tile fixes aligned with the client, sandbox permissions, zones, and upstream device prototypes.
 using System.Numerics;
 using Content.Server._Starlight.Zones;
 using Content.Server.Administration.Managers;

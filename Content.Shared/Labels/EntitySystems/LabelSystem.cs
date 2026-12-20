@@ -18,6 +18,7 @@ public sealed partial class LabelSystem : EntitySystem
 
     public const string ContainerName = "paper_label";
 
+    // oheligs-mapping-tricks-start: map validation needs the displayed label before mapinit resolves it.
     public string? GetMapLabel(LabelComponent label)
     {
         var text = label.CurrentLabel;
@@ -25,6 +26,7 @@ public sealed partial class LabelSystem : EntitySystem
             return text;
         return Loc.TryGetString(text, out var localized) ? localized : text;
     }
+    // oheligs-mapping-tricks-end
 
     public override void Initialize()
     {

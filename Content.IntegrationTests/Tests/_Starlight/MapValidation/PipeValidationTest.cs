@@ -1,3 +1,4 @@
+// oheligs-mapping-tricks: fork-owned coverage for pipe connectivity, layers, networks, and docking ports.
 #nullable enable
 using System.Collections.Generic;
 using System.Linq;

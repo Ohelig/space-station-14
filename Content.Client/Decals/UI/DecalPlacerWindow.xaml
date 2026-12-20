@@ -27,6 +27,7 @@
             <Label Text="{Loc 'decal-placer-window-zindex'}" Margin="0 0 0 1" />
             <SpinBox Name="ZIndexSpinBox" HorizontalExpand ="True" />
         </BoxContainer>
+        <!-- oheligs-mapping-tricks: inspector button is wired by DecalPlacerWindow.xaml.cs. -->
         <Button Name="DecalInfoButton" Text="{Loc 'decal-placer-window-info'}" />
     </BoxContainer>
 </DefaultWindow>

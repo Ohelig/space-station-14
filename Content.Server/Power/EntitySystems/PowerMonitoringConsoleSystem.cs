@@ -773,6 +773,7 @@ internal sealed partial class PowerMonitoringConsoleSystem : SharedPowerMonitori
         }
     }
 
+    // oheligs-mapping-tricks: name validation uses the console's collection and source-node rules for SMES banks.
     public (string Collection, string SourceNode) GetCollectionInfo(PowerMonitoringDeviceComponent device)
         => (device.CollectionName, device.SourceNode == string.Empty ? device.LoadNode : device.SourceNode);
 

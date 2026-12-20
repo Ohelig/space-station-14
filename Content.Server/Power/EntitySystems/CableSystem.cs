@@ -4,7 +4,7 @@ using Content.Server.Stack;
 using Content.Shared.Database;
 using Content.Shared.DoAfter;
 using Content.Shared.Interaction;
-using Content.Shared.Power;
+using Content.Shared.Power; // oheligs-mapping-tricks: cable type for duplicate map validation
 using Robust.Shared.Map;
 using CableCuttingFinishedEvent = Content.Shared.Tools.Systems.CableCuttingFinishedEvent;
 using SharedToolSystem = Content.Shared.Tools.Systems.SharedToolSystem;
@@ -18,6 +18,7 @@ public sealed partial class CableSystem : EntitySystem
     [Dependency] private StackSystem _stack = default!;
     [Dependency] private ElectrocutionSystem _electrocutionSystem = default!;
 
+    // oheligs-mapping-tricks: expose cable type to duplicate validation without bypassing CableComponent access rules.
     public CableType GetCableType(CableComponent cable) => cable.CableType;
 
     public override void Initialize()

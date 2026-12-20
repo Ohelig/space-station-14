@@ -1,4 +1,4 @@
-using Content.Client._Starlight.Light;
+using Content.Client._Starlight.Light; // oheligs-mapping-tricks: client-only emergency light preview
 using Content.Client.Light.Components;
 using Content.Shared.Light.Components;
 using Robust.Client.GameObjects;

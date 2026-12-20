@@ -7,6 +7,7 @@ namespace Content.Shared.SurveillanceCamera;
 
 public abstract partial class SharedSurveillanceCameraSystem : EntitySystem
 {
+    // oheligs-mapping-tricks: keep camera UI, network advertisements, and map name validation in sync.
     public (string Name, bool UsesEntityName) GetDisplayName(EntityUid uid, SurveillanceCameraComponent camera)
         => (camera.UseEntityNameAsCameraId ? MetaData(uid).EntityName : camera.CameraId, camera.UseEntityNameAsCameraId);
 

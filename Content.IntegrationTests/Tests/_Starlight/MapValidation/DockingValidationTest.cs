@@ -1,3 +1,4 @@
+// oheligs-mapping-tricks: fork-owned coverage for docking cable and passive gate standards.
 #nullable enable
 using System.Collections.Generic;
 using System.Linq;

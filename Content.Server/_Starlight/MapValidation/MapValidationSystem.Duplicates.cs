@@ -1,3 +1,5 @@
+// oheligs-mapping-tricks: fork-owned validation of overlapping anchored entities and allowed combinations.
+// Merge context: cable type access is provided by CableSystem.
 using System.Linq;
 using System.Numerics;
 using Content.Server.Construction;

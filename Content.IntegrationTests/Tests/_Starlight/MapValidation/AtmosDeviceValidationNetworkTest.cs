@@ -1,3 +1,4 @@
+// oheligs-mapping-tricks: fork-owned network and UI coverage for atmosphere device validation.
 #nullable enable
 using System.Collections.Generic;
 using System.Linq;

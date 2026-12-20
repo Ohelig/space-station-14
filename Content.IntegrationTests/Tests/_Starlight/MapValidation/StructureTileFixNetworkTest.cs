@@ -1,3 +1,4 @@
+// oheligs-mapping-tricks: fork-owned coverage for structure tile fixes, filters, and row selection.
 #nullable enable
 using System.Collections.Generic;
 using System.Linq;

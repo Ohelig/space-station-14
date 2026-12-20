@@ -1,3 +1,5 @@
+// oheligs-mapping-tricks: fork-owned pre-mapinit atmospheric pipe connectivity and network validation.
+// Merge context: preserve the docking-facing port exception and shared freezer checks in the other partials.
 using Content.Server.Atmos.Piping.Components;
 using Content.Server.Atmos.Piping.Unary.Components;
 using Content.Server.NodeContainer.Nodes;

@@ -39,7 +39,7 @@ public partial class DecalPlacementOverlay : Overlay
 
     protected virtual void LoadDecal()
     {
-        (decal, snap, fineSnap, rotation, color) = _placement.GetActiveDecal();
+        (decal, snap, fineSnap, rotation, color) = _placement.GetActiveDecal(); // oheligs-mapping-tricks: include fine snap
     }
 
     protected override void Draw(in OverlayDrawArgs args)
@@ -73,6 +73,7 @@ public partial class DecalPlacementOverlay : Overlay
         {
             localPos = localPos.Floored() + grid.TileSizeHalfVector;
         }
+        // oheligs-mapping-tricks-start: preview must match fine-snapped placement.
         else if (fineSnap)
         {
             var step = grid.TileSize / 32f;
@@ -81,6 +82,7 @@ public partial class DecalPlacementOverlay : Overlay
                 MathF.Round(localPos.Y / step, MidpointRounding.AwayFromZero) * step
             );
         }
+        // oheligs-mapping-tricks-end
 
         // Nothing uses snap cardinals so probably don't need preview?
         var aabb = Box2.UnitCentered.Translated(localPos);

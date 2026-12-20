@@ -1,3 +1,5 @@
+// oheligs-mapping-tricks: fork-owned docking cable and passive gate validation.
+// Merge context: keep the outward-port exception in MapValidationSystem.Pipes aligned with docking direction.
 using Content.Server.Atmos.Piping.Binary.Components;
 using Content.Server.NodeContainer.Nodes;
 using Content.Server.Power.Components;

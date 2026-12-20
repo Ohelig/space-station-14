@@ -1,3 +1,5 @@
+// oheligs-mapping-tricks: fork-owned pre-mapinit power path inference for map validation.
+// Merge context: extension cable ranges come from ExtensionCableSystem; runtime power state is not initialized.
 using Content.Server.Power.Components;
 using Content.Server.Power.EntitySystems;
 using Content.Server.Power.SMES;

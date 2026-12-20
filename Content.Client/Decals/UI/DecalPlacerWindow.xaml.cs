@@ -7,7 +7,7 @@ using Robust.Client.Graphics;
 using Robust.Client.UserInterface.Controls;
 using Robust.Client.UserInterface.CustomControls;
 using Robust.Client.UserInterface.XAML;
-using Robust.Shared.Map;
+using Robust.Shared.Map; // oheligs-mapping-tricks: decal inspector coordinates
 using Robust.Shared.Prototypes;
 using static Robust.Client.UserInterface.Controls.BaseButton;
 
@@ -35,7 +35,7 @@ public sealed partial class DecalPlacerWindow : DefaultWindow
     private Color _color = Color.White;
     private bool _useColor;
     private bool _snap;
-    private bool _fineSnap;
+    private bool _fineSnap; // oheligs-mapping-tricks: fine snap control state
     private float _rotation;
     private bool _cleanable;
     private int _zIndex;
@@ -107,13 +107,16 @@ public sealed partial class DecalPlacerWindow : DefaultWindow
         EnableSnap.OnToggled += args =>
         {
             _snap = args.Pressed;
+            // oheligs-mapping-tricks-start: fine snap and tile snap are mutually exclusive.
             if (_snap && _fineSnap)
             {
                 _fineSnap = false;
                 EnableFineSnap.Pressed = false;
             }
+            // oheligs-mapping-tricks-end
             UpdateDecalPlacementInfo();
         };
+        // oheligs-mapping-tricks-start: fine snap control mirrors tile snap.
         EnableFineSnap.OnToggled += args =>
         {
             _fineSnap = args.Pressed;
@@ -124,6 +127,7 @@ public sealed partial class DecalPlacerWindow : DefaultWindow
             }
             UpdateDecalPlacementInfo();
         };
+        // oheligs-mapping-tricks-end
         EnableCleanable.OnToggled += args =>
         {
             _cleanable = args.Pressed;
@@ -134,14 +138,17 @@ public sealed partial class DecalPlacerWindow : DefaultWindow
             _zIndex = args.Value;
             UpdateDecalPlacementInfo();
         };
+        // oheligs-mapping-tricks-start: inspector selection mode and popup lifecycle.
         DecalInfoButton.OnPressed += _ =>
         {
             _inspecting = !_inspecting;
             _decalPlacementSystem.SetInspecting(_inspecting);
             UpdateInfoButton();
         };
+        // oheligs-mapping-tricks-end
     }
 
+    // oheligs-mapping-tricks-start: open the inspector for the chosen location.
     private void UpdateInfoButton()
     {
         DecalInfoButton.Text = Loc.GetString(_inspecting ? "decal-placer-window-info-select" : "decal-placer-window-info");
@@ -161,6 +168,7 @@ public sealed partial class DecalPlacerWindow : DefaultWindow
             _infoWindow.OpenCentered();
         _infoWindow.Inspect(location);
     }
+    // oheligs-mapping-tricks-end
 
     private void OnColorPicked(Color color)
     {
@@ -175,7 +183,7 @@ public sealed partial class DecalPlacerWindow : DefaultWindow
             return;
 
         var color = _useColor ? _color : Color.White;
-        _decalPlacementSystem.UpdateDecalInfo(_selected, color, _rotation, _snap, _zIndex, _cleanable, _fineSnap);
+        _decalPlacementSystem.UpdateDecalInfo(_selected, color, _rotation, _snap, _zIndex, _cleanable, _fineSnap); // oheligs-mapping-tricks: propagate fine snap
     }
 
     private void RefreshList()
@@ -236,11 +244,11 @@ public sealed partial class DecalPlacerWindow : DefaultWindow
             EnableCleanable.Pressed = decal.DefaultCleanable;
             EnableColor.Pressed = decal.DefaultCustomColor;
             EnableSnap.Pressed = decal.DefaultSnap;
-            EnableFineSnap.Pressed = false;
+            EnableFineSnap.Pressed = false; // oheligs-mapping-tricks: reset fine snap for automatic defaults
             _cleanable = decal.DefaultCleanable;
             _useColor = decal.DefaultCustomColor;
             _snap = decal.DefaultSnap;
-            _fineSnap = false;
+            _fineSnap = false; // oheligs-mapping-tricks: reset fine snap for automatic defaults
         }
         UpdateDecalPlacementInfo();
         RefreshList();
@@ -262,15 +270,17 @@ public sealed partial class DecalPlacerWindow : DefaultWindow
     {
         base.Opened();
         _decalPlacementSystem.SetActive(true);
-        _decalPlacementSystem.InspectionLocationSelected += OnInspectionLocationSelected;
+        _decalPlacementSystem.InspectionLocationSelected += OnInspectionLocationSelected; // oheligs-mapping-tricks: inspector lifecycle
     }
 
     public override void Close()
     {
+        // oheligs-mapping-tricks-start: close the inspector and detach its callback with the placer.
         _decalPlacementSystem.InspectionLocationSelected -= OnInspectionLocationSelected;
         _infoWindow?.Close();
         _inspecting = false;
         UpdateInfoButton();
+        // oheligs-mapping-tricks-end
         base.Close();
         _decalPlacementSystem.SetActive(false);
     }

@@ -1,3 +1,5 @@
+// oheligs-mapping-tricks: fork-owned selection state for validation teleport rows.
+// Merge context: MapValidationWindow and DisposalValidationPanel retain selections across result rebuilds.
 using Robust.Client.Graphics;
 using Robust.Client.UserInterface.Controls;
 

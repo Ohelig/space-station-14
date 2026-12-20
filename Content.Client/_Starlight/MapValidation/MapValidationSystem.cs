@@ -1,5 +1,6 @@
 // oheligs-mapping-tricks-start: fork-owned client network bridge for the sandbox map validation window.
-// Merge context: request/result and teleport events are shared with the server MapValidationSystem.
+// Merge context: validation, disposal, tile-fix, and teleport events are shared with the server
+// MapValidationSystem; keep their shared contract and MapValidationWindow in sync.
 using Content.Shared._Starlight.MapValidation;
 
 namespace Content.Client._Starlight.MapValidation;

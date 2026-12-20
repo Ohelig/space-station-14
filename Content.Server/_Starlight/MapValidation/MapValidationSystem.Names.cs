@@ -1,3 +1,5 @@
+// oheligs-mapping-tricks: fork-owned validation of UI-visible device names before map initialization.
+// Merge context: camera, fax, label, and power-monitor helpers expose the same names used by their UIs.
 using System.Linq;
 using Content.Server.Atmos.Monitor.Components;
 using Content.Server.Power.Components;

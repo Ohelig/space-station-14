@@ -1,7 +1,7 @@
 // ReSharper disable CheckNamespace
-using Content.Client._Starlight.Light;
+using Content.Client._Starlight.Light; // oheligs-mapping-tricks: emergency light preview
 using Content.Client._Starlight.MapValidation; // oheligs-mapping-tricks
-using Content.Client._Starlight.UserInterface.Systems.Sandbox;
+using Content.Client._Starlight.UserInterface.Systems.Sandbox; // oheligs-mapping-tricks: preview window
 using Content.Client.UserInterface.Systems.Sandbox.Windows;
 using Content.Client.Weather;
 

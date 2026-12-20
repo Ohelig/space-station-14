@@ -9,8 +9,8 @@ using Robust.Client.Graphics;
 using Robust.Client.Input;
 using Robust.Shared.Input;
 using Robust.Shared.Input.Binding;
-using Robust.Shared.Map;
-using Robust.Shared.Map.Components;
+using Robust.Shared.Map; // oheligs-mapping-tricks: decal inspector coordinates
+using Robust.Shared.Map.Components; // oheligs-mapping-tricks: fine snap uses grid tile size
 using Robust.Shared.Prototypes;
 
 namespace Content.Client.Decals;
@@ -44,12 +44,15 @@ public sealed partial class DecalPlacementSystem : EntitySystem
     private bool _active;
     private bool _placing;
     private bool _erasing;
+    // oheligs-mapping-tricks-start: inspector state and request/response events.
     private bool _inspecting;
     private int _infoRequestId;
 
     public event Action<NetCoordinates?>? InspectionLocationSelected;
     public event Action<DecalInfoResponseEvent>? DecalInfoReceived;
+    // oheligs-mapping-tricks-end
 
+    // oheligs-mapping-tricks: include fine snap and suppress the preview during inspection.
     public (DecalPrototype? Decal, bool Snap, bool FineSnap, Angle Angle, Color Color) GetActiveDecal()
     {
         return _active && !_inspecting && _decalId != null ?
@@ -65,11 +68,12 @@ public sealed partial class DecalPlacementSystem : EntitySystem
         CommandBinds.Builder.Bind(EngineKeyFunctions.EditorPlaceObject, new PointerStateInputCmdHandler(
             (session, coords, uid) =>
             {
-                if (!_active || _placing || (!_inspecting && _decalId == null))
+                if (!_active || _placing || (!_inspecting && _decalId == null)) // oheligs-mapping-tricks: allow inspection without a decal
                     return false;
 
                 _placing = true;
 
+                // oheligs-mapping-tricks-start: consume the click as an inspector location instead of placing a decal.
                 if (_inspecting)
                 {
                     _inspecting = false;
@@ -79,6 +83,7 @@ public sealed partial class DecalPlacementSystem : EntitySystem
 
                 if (_decalId == null)
                     return false;
+                // oheligs-mapping-tricks-end
 
                 if (_snap)
                 {
@@ -88,10 +93,12 @@ public sealed partial class DecalPlacementSystem : EntitySystem
                     );
                     coords = coords.WithPosition(newPos);
                 }
+                // oheligs-mapping-tricks-start: fine snap must match the placement overlay and mapping action.
                 else if (_fineSnap && _transform.GetGrid(coords) is { } gridUid && TryComp<MapGridComponent>(gridUid, out var grid))
                 {
                     coords = coords.WithPosition(SnapToGrid(coords.Position, grid.TileSize / 32f));
                 }
+                // oheligs-mapping-tricks-end
 
                 coords = coords.Offset(new Vector2(-0.5f, -0.5f));
 
@@ -111,7 +118,7 @@ public sealed partial class DecalPlacementSystem : EntitySystem
                 _placing = false;
                 return true;
             }, true))
-            .BindBefore(EngineKeyFunctions.EditorCancelPlace, new PointerStateInputCmdHandler( // Starlight - handle decal erasing before engine placement
+            .BindBefore(EngineKeyFunctions.EditorCancelPlace, new PointerStateInputCmdHandler( // oheligs-mapping-tricks: erase before engine placement
             (session, coords, uid) =>
             {
                 if (!_active || _erasing)
@@ -119,12 +126,14 @@ public sealed partial class DecalPlacementSystem : EntitySystem
 
                 _erasing = true;
 
+                // oheligs-mapping-tricks-start: right-click cancels inspection without erasing.
                 if (_inspecting)
                 {
                     _inspecting = false;
                     InspectionLocationSelected?.Invoke(null);
                     return true;
                 }
+                // oheligs-mapping-tricks-end
 
                 RaiseNetworkEvent(new RequestDecalRemovalEvent(GetNetCoordinates(coords)));
 
@@ -136,14 +145,15 @@ public sealed partial class DecalPlacementSystem : EntitySystem
                 _erasing = false;
 
                 return true;
-            }, true), typeof(Robust.Client.Placement.PlacementSystem)) // Starlight
+            }, true), typeof(Robust.Client.Placement.PlacementSystem)) // oheligs-mapping-tricks: retain editor cancel priority
             .Register<DecalPlacementSystem>();
 
         SubscribeLocalEvent<FillActionSlotEvent>(OnFillSlot);
         SubscribeLocalEvent<PlaceDecalActionEvent>(OnPlaceDecalAction);
-        SubscribeNetworkEvent<DecalInfoResponseEvent>(OnDecalInfoResponse);
+        SubscribeNetworkEvent<DecalInfoResponseEvent>(OnDecalInfoResponse); // oheligs-mapping-tricks: inspector responses
     }
 
+    // oheligs-mapping-tricks-start: inspector bridge for DecalPlacerWindow and DecalInfoWindow.
     private void OnDecalInfoResponse(DecalInfoResponseEvent ev) => DecalInfoReceived?.Invoke(ev);
 
     public void SetInspecting(bool inspecting) => _inspecting = inspecting;
@@ -154,6 +164,7 @@ public sealed partial class DecalPlacementSystem : EntitySystem
         RaiseNetworkEvent(new RequestDecalInfoEvent(id, coordinates, operation, decalId, cleanable, zIndex));
         return id;
     }
+    // oheligs-mapping-tricks-end
 
     private void OnPlaceDecalAction(PlaceDecalActionEvent args)
     {
@@ -173,10 +184,12 @@ public sealed partial class DecalPlacementSystem : EntitySystem
             );
             args.Target = args.Target.WithPosition(newPos);
         }
+        // oheligs-mapping-tricks-start: mapping actions use the same fine snap as mouse placement.
         else if (args.FineSnap && _transform.GetGrid(args.Target) is { } gridUid && TryComp<MapGridComponent>(gridUid, out var grid))
         {
             args.Target = args.Target.WithPosition(SnapToGrid(args.Target.Position, grid.TileSize / 32f));
         }
+        // oheligs-mapping-tricks-end
 
         args.Target = args.Target.Offset(new Vector2(-0.5f, -0.5f));
 
@@ -201,7 +214,7 @@ public sealed partial class DecalPlacementSystem : EntitySystem
             Color = _decalColor,
             Rotation = _decalAngle.Degrees,
             Snap = _snap,
-            FineSnap = _fineSnap,
+            FineSnap = _fineSnap, // oheligs-mapping-tricks: preserve fine snap in mapping actions
             ZIndex = _zIndex,
             Cleanable = _cleanable,
         };
@@ -226,6 +239,7 @@ public sealed partial class DecalPlacementSystem : EntitySystem
         CommandBinds.Unregister<DecalPlacementSystem>();
     }
 
+    // oheligs-mapping-tricks-start: keep the original overload and persist fine snap for the extended UI.
     public void UpdateDecalInfo(string id, Color color, float rotation, bool snap, int zIndex, bool cleanable)
     {
         UpdateDecalInfo(id, color, rotation, snap, zIndex, cleanable, false);
@@ -249,12 +263,15 @@ public sealed partial class DecalPlacementSystem : EntitySystem
             MathF.Round(position.Y / step, MidpointRounding.AwayFromZero) * step
         );
     }
+    // oheligs-mapping-tricks-end
 
     public void SetActive(bool active)
     {
         _active = active;
+        // oheligs-mapping-tricks-start: leaving decal placement also cancels inspection.
         if (!active)
             _inspecting = false;
+        // oheligs-mapping-tricks-end
         if (_active)
             _inputManager.Contexts.SetActiveContext("editor");
         else
