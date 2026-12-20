@@ -1,6 +1,7 @@
 // oheligs-mapping-tricks-start: fork-owned network contract for the sandbox map validation client and server.
 // Merge context: update both MapValidationSystem implementations and the window when changing these messages.
 using Robust.Shared.Serialization;
+using Content.Shared.Atmos;
 
 namespace Content.Shared._Starlight.MapValidation;
 
@@ -16,7 +17,9 @@ public sealed class RequestMapValidationEvent(
     bool ignoreBasicAirlocks,
     bool ignoreMaintenanceAirlocks,
     bool ignoreHighSecurityAirlocks,
-    string doorTile) : EntityEventArgs
+    string doorTile,
+    bool ignoreSmesBanks = false,
+    bool ignoreDoorFirelocks = false) : EntityEventArgs
 {
     public bool IgnoreMaintenance = ignoreMaintenance;
     public bool IgnoreExternalAirlocks = ignoreExternalAirlocks;
@@ -24,6 +27,8 @@ public sealed class RequestMapValidationEvent(
     public bool IgnoreMaintenanceAirlocks = ignoreMaintenanceAirlocks;
     public bool IgnoreHighSecurityAirlocks = ignoreHighSecurityAirlocks;
     public string DoorTile = doorTile;
+    public bool IgnoreSmesBanks = ignoreSmesBanks;
+    public bool IgnoreDoorFirelocks = ignoreDoorFirelocks;
 }
 
 [Serializable, NetSerializable]
@@ -46,6 +51,7 @@ public enum MapValidationStatus : byte
     TeleportFailed,
     InvalidGrid,
     InvalidTile,
+    FixFailed,
 }
 
 [Serializable, NetSerializable]
@@ -60,6 +66,47 @@ public enum MapValidationIssueKind : byte
     WindowEntity,
     Power,
     Duplicate,
+    DeviceName,
+    Pipes,
+    Docking,
+}
+
+[Serializable, NetSerializable]
+public enum MapValidationDockingIssue : byte
+{
+    MissingHighVoltage,
+    MissingQuaternaryGate,
+    WrongQuaternaryGate,
+    MissingQuinaryGate,
+    WrongQuinaryGate,
+    ExtraGates,
+}
+
+[Serializable, NetSerializable]
+public enum MapValidationPipeIssue : byte
+{
+    Disconnected,
+    VentOnWaste,
+    ScrubberOnDistribution,
+    MixedNetwork,
+    WrongFreezerVariant,
+    MissingConnections,
+}
+
+[Serializable, NetSerializable]
+public enum MapValidationAlarmIssue : byte
+{
+    None,
+    AutoModeSpecialDevice,
+}
+
+[Serializable, NetSerializable]
+public enum MapValidationNameIssue : byte
+{
+    Missing,
+    Default,
+    Duplicate,
+    DefaultAndDuplicate,
 }
 
 [Serializable, NetSerializable]
@@ -91,7 +138,14 @@ public sealed class MapValidationIssue(
     string expected = "",
     bool wrongTile = false,
     bool missingGrille = false,
-    MapValidationPowerIssue powerIssue = default)
+    MapValidationPowerIssue powerIssue = default,
+    MapValidationNameIssue nameIssue = default,
+    bool unlinkedAlarm = false,
+    NetEntity? gridEntity = null,
+    MapValidationPipeIssue pipeIssue = default,
+    MapValidationAlarmIssue alarmIssue = default,
+    PipeDirection missingPipeDirections = PipeDirection.None,
+    MapValidationDockingIssue dockingIssue = default)
 {
     public NetEntity Entity = entity;
     public string Name = name;
@@ -112,6 +166,13 @@ public sealed class MapValidationIssue(
     public bool WrongTile = wrongTile;
     public bool MissingGrille = missingGrille;
     public MapValidationPowerIssue PowerIssue = powerIssue;
+    public MapValidationNameIssue NameIssue = nameIssue;
+    public bool UnlinkedAlarm = unlinkedAlarm;
+    public NetEntity? GridEntity = gridEntity;
+    public MapValidationPipeIssue PipeIssue = pipeIssue;
+    public MapValidationAlarmIssue AlarmIssue = alarmIssue;
+    public PipeDirection MissingPipeDirections = missingPipeDirections;
+    public MapValidationDockingIssue DockingIssue = dockingIssue;
 }
 
 [Serializable, NetSerializable]
@@ -130,6 +191,24 @@ public sealed class MapValidationAlarmLink(
 public sealed class MapValidationTeleportEvent(NetEntity entity) : EntityEventArgs
 {
     public NetEntity Entity = entity;
+}
+
+[Serializable, NetSerializable]
+public sealed class MapValidationTileFixEvent(
+    NetEntity entity, NetEntity grid, Vector2i tile, MapValidationIssueKind kind, string actualTile, string doorTile) : EntityEventArgs
+{
+    public NetEntity Entity = entity;
+    public NetEntity Grid = grid;
+    public Vector2i Tile = tile;
+    public MapValidationIssueKind Kind = kind;
+    public string ActualTile = actualTile;
+    public string DoorTile = doorTile;
+}
+
+[Serializable, NetSerializable]
+public sealed class MapValidationTileFixResultEvent(MapValidationStatus status) : EntityEventArgs
+{
+    public MapValidationStatus Status = status;
 }
 
 [Serializable, NetSerializable]

@@ -7,6 +7,7 @@ namespace Content.Client._Starlight.MapValidation;
 public sealed class MapValidationSystem : EntitySystem
 {
     public event Action<MapValidationResultEvent>? ResultsReceived;
+    public event Action<MapValidationTileFixResultEvent>? TileFixReceived;
     public event Action<DisposalGridsEvent>? DisposalGridsReceived;
     public event Action<DisposalValidationResultEvent>? DisposalResultsReceived;
 
@@ -14,11 +15,13 @@ public sealed class MapValidationSystem : EntitySystem
     {
         base.Initialize();
         SubscribeNetworkEvent<MapValidationResultEvent>(OnResults);
+        SubscribeNetworkEvent<MapValidationTileFixResultEvent>(OnTileFix);
         SubscribeNetworkEvent<DisposalGridsEvent>(OnDisposalGrids);
         SubscribeNetworkEvent<DisposalValidationResultEvent>(OnDisposalResults);
     }
 
     private void OnResults(MapValidationResultEvent ev) => ResultsReceived?.Invoke(ev);
+    private void OnTileFix(MapValidationTileFixResultEvent ev) => TileFixReceived?.Invoke(ev);
     private void OnDisposalGrids(DisposalGridsEvent ev) => DisposalGridsReceived?.Invoke(ev);
     private void OnDisposalResults(DisposalValidationResultEvent ev) => DisposalResultsReceived?.Invoke(ev);
 
@@ -28,11 +31,21 @@ public sealed class MapValidationSystem : EntitySystem
         bool ignoreBasicAirlocks = false,
         bool ignoreMaintenanceAirlocks = false,
         bool ignoreHighSecurityAirlocks = false,
-        string doorTile = MapValidationDefaults.DoorTile)
+        string doorTile = MapValidationDefaults.DoorTile,
+        bool ignoreSmesBanks = false,
+        bool ignoreDoorFirelocks = false)
         => RaiseNetworkEvent(new RequestMapValidationEvent(ignoreMaintenance, ignoreExternalAirlocks,
-            ignoreBasicAirlocks, ignoreMaintenanceAirlocks, ignoreHighSecurityAirlocks, doorTile));
+            ignoreBasicAirlocks, ignoreMaintenanceAirlocks, ignoreHighSecurityAirlocks, doorTile, ignoreSmesBanks,
+            ignoreDoorFirelocks));
 
     public void Teleport(NetEntity entity) => RaiseNetworkEvent(new MapValidationTeleportEvent(entity));
+    public void FixTile(MapValidationIssue issue)
+    {
+        if (issue.GridEntity is not { } grid)
+            throw new InvalidOperationException("Tile validation issue has no grid.");
+        RaiseNetworkEvent(new MapValidationTileFixEvent(issue.Entity, grid, new Vector2i(issue.X, issue.Y),
+            issue.Kind, issue.Detail, issue.Kind == MapValidationIssueKind.DoorTile ? issue.Expected : MapValidationDefaults.DoorTile));
+    }
     public void RequestDisposalGrids() => RaiseNetworkEvent(new RequestDisposalGridsEvent());
     public void VerifyDisposals(NetEntity grid, bool ignoreToilets = false)
         => RaiseNetworkEvent(new RequestDisposalValidationEvent(grid, ignoreToilets));

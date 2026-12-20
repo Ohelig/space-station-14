@@ -18,57 +18,8 @@ public sealed partial class MapValidationSystem
     /// </summary>
     public void ValidatePower(MapId map, List<MapValidationIssue> issues)
     {
-        var nodes = new Dictionary<Node, int>();
-        var parents = new List<int>();
-        var containers = AllEntityQuery<NodeContainerComponent, TransformComponent>();
-        while (containers.MoveNext(out _, out var container, out var xform))
-        {
-            if (xform.MapID != map || xform.GridUid == null)
-                continue;
-
-            foreach (var node in container.Nodes.Values)
-            {
-                if (node.NodeGroupID is not (NodeGroupID.Apc or NodeGroupID.MVPower or NodeGroupID.HVPower) ||
-                    !node.Connectable(EntityManager, xform))
-                    continue;
-
-                nodes.Add(node, parents.Count);
-                parents.Add(parents.Count);
-            }
-        }
-
-        int Root(int index)
-        {
-            while (parents[index] != index)
-            {
-                parents[index] = parents[parents[index]];
-                index = parents[index];
-            }
-            return index;
-        }
-
+        var (nodes, groups) = BuildPowerGroups(map);
         var nodeQuery = GetEntityQuery<NodeContainerComponent>();
-        var xformQuery = GetEntityQuery<TransformComponent>();
-        foreach (var (node, index) in nodes)
-        {
-            var xform = xformQuery.GetComponent(node.Owner);
-            Entity<MapGridComponent>? grid = TryComp<MapGridComponent>(xform.GridUid, out var gridComp)
-                ? (xform.GridUid.Value, gridComp) : null;
-            foreach (var other in node.GetReachableNodes((node.Owner, xform), nodeQuery, xformQuery, grid, EntityManager))
-            {
-                if (other.NodeGroupID == node.NodeGroupID && nodes.TryGetValue(other, out var otherIndex))
-                    parents[Root(index)] = Root(otherIndex);
-            }
-        }
-
-        var groups = new Dictionary<int, List<Node>>();
-        foreach (var (node, index) in nodes)
-        {
-            var root = Root(index);
-            if (!groups.TryGetValue(root, out var group))
-                groups[root] = group = [];
-            group.Add(node);
-        }
 
         IEnumerable<int> ConnectorGroups(EntityUid owner, NodeGroupID voltage, string? nodeId)
         {
@@ -79,7 +30,7 @@ public sealed partial class MapValidationSystem
             {
                 if (node.NodeGroupID == voltage && (nodeId == null || node.Name == nodeId) &&
                     nodes.TryGetValue(node, out var index))
-                    yield return Root(index);
+                    yield return index;
             }
         }
 
@@ -190,6 +141,65 @@ public sealed partial class MapValidationSystem
             issues.Add(new MapValidationIssue(GetNetEntity(uid), MetaData(uid).EntityName, MetaData(grid).EntityName,
                 tile.X, tile.Y, 0, 0, 0, false, MapValidationIssueKind.Power, powerIssue: failure));
         }
+    }
+
+    private (Dictionary<Node, int> Nodes, Dictionary<int, List<Node>> Groups) BuildPowerGroups(MapId map)
+    {
+        var nodes = new Dictionary<Node, int>();
+        var parents = new List<int>();
+        var containers = AllEntityQuery<NodeContainerComponent, TransformComponent>();
+        while (containers.MoveNext(out _, out var container, out var xform))
+        {
+            if (xform.MapID != map || xform.GridUid == null)
+                continue;
+
+            foreach (var node in container.Nodes.Values)
+            {
+                if (node.NodeGroupID is not (NodeGroupID.Apc or NodeGroupID.MVPower or NodeGroupID.HVPower) ||
+                    !node.Connectable(EntityManager, xform))
+                    continue;
+
+                nodes.Add(node, parents.Count);
+                parents.Add(parents.Count);
+            }
+        }
+
+        int Root(int index)
+        {
+            while (parents[index] != index)
+            {
+                parents[index] = parents[parents[index]];
+                index = parents[index];
+            }
+            return index;
+        }
+
+        var nodeQuery = GetEntityQuery<NodeContainerComponent>();
+        var xformQuery = GetEntityQuery<TransformComponent>();
+        foreach (var (node, index) in nodes)
+        {
+            var xform = xformQuery.GetComponent(node.Owner);
+            Entity<MapGridComponent>? grid = TryComp<MapGridComponent>(xform.GridUid, out var gridComp)
+                ? (xform.GridUid.Value, gridComp) : null;
+            foreach (var other in node.GetReachableNodes((node.Owner, xform), nodeQuery, xformQuery, grid, EntityManager))
+            {
+                if (other.NodeGroupID == node.NodeGroupID && nodes.TryGetValue(other, out var otherIndex))
+                    parents[Root(index)] = Root(otherIndex);
+            }
+        }
+
+        var groups = new Dictionary<int, List<Node>>();
+        foreach (var (node, index) in nodes)
+        {
+            var root = Root(index);
+            if (!groups.TryGetValue(root, out var group))
+                groups[root] = group = [];
+            group.Add(node);
+        }
+        foreach (var (root, group) in groups)
+        foreach (var node in group)
+            nodes[node] = root;
+        return (nodes, groups);
     }
 
     private static MapValidationPowerIssue MaxFailure(MapValidationPowerIssue a, MapValidationPowerIssue b)

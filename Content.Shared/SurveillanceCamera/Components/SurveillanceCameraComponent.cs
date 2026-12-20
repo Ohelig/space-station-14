@@ -8,6 +8,8 @@ namespace Content.Shared.SurveillanceCamera.Components;
 [Access(typeof(SharedSurveillanceCameraSystem))]
 public sealed partial class SurveillanceCameraComponent : Component
 {
+    public const string DefaultCameraId = "camera";
+
     /// <summary>
     /// List of active viewers who have a PVS view subscription on this camera.
     /// This is for bookkeeping purposes,
@@ -37,7 +39,7 @@ public sealed partial class SurveillanceCameraComponent : Component
     // to change/set this so mapping these in isn't
     // the most terrible thing possible.
     [DataField("id")]
-    public string CameraId = "camera";
+    public string CameraId = DefaultCameraId;
 
     /// <summary>
     /// If true, instead of showing the camera id it will show the entity name

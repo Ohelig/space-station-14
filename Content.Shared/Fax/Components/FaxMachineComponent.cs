@@ -14,11 +14,13 @@ namespace Content.Shared.Fax.Components;
 [RegisterComponent, NetworkedComponent, AutoGenerateComponentState]
 public sealed partial class FaxMachineComponent : Component
 {
+    public const string DefaultFaxName = "Unknown";
+
     /// <summary>
     /// Name with which the fax will be visible to others on the network
     /// </summary>
     [DataField("name")]
-    public string FaxName { get; set; } = "Unknown";
+    public string FaxName { get; set; } = DefaultFaxName;
 
     /// <summary>
     /// Sprite to use when inserting an object.

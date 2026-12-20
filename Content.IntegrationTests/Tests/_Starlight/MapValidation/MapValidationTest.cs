@@ -40,13 +40,13 @@ public sealed class MapValidationTest : GameTest
             var validation = Server.System<MapValidationSystem>();
             var lists = Server.System<DeviceListSystem>();
 
-            var initial = validation.Validate(map.MapId, false).Issues;
+            var initial = validation.Validate(map.MapId, false).Issues.Where(i => !i.UnlinkedAlarm).ToList();
             Assert.That(initial.Count, Is.EqualTo(3));
             Assert.That(initial.Single(i => i.Entity == SEntMan.GetNetEntity(firelock)).RequiredFireAlarms, Is.EqualTo(2));
 
             lists.UpdateDeviceList(air, [firelock, vent, scrubber]);
             lists.UpdateDeviceList(fire1, [firelock, vent]);
-            var oneFire = validation.Validate(map.MapId, false).Issues;
+            var oneFire = validation.Validate(map.MapId, false).Issues.Where(i => !i.UnlinkedAlarm).ToList();
             Assert.That(oneFire.Count, Is.EqualTo(1));
             Assert.That(oneFire[0].FireAlarms, Is.EqualTo(1));
 
@@ -357,6 +357,48 @@ public sealed class MapValidationTest : GameTest
     }
 
     [Test]
+    public async Task UnlinkedAirSensorsAndAlarmsAreReported()
+    {
+        var map = await Pair.CreateTestMap(false);
+        await Server.WaitAssertion(() =>
+        {
+            var maps = Server.System<SharedMapSystem>();
+            for (var x = 0; x < 5; x++)
+                maps.SetTile(map.Grid, map.Grid.Comp, new Vector2i(x, 0), map.Tile.Tile);
+
+            var sensor = Spawn("AirSensor", map.Grid, 0, 0);
+            var pipeSensor = Spawn("GasPipeSensor", map.Grid, 1, 0);
+            var air = Spawn("AirAlarm", map.Grid, 2, 0);
+            var fire = Spawn("FireAlarm", map.Grid, 3, 0);
+            var validation = Server.System<MapValidationSystem>();
+            var lists = Server.System<DeviceListSystem>();
+            var issues = validation.Validate(map.MapId, false).Issues;
+
+            Assert.That(issues.Single(i => i.Entity == SEntMan.GetNetEntity(sensor)).AirAlarms, Is.Zero);
+            Assert.That(issues.Any(i => i.Entity == SEntMan.GetNetEntity(pipeSensor) && i.Kind == MapValidationIssueKind.Alarm), Is.False);
+            foreach (var alarm in new[] { air, fire })
+                Assert.That(issues.Single(i => i.Entity == SEntMan.GetNetEntity(alarm)).UnlinkedAlarm, Is.True);
+
+            lists.UpdateDeviceList(fire, [sensor]);
+            issues = validation.Validate(map.MapId, false).Issues;
+            Assert.That(issues.Any(i => i.Entity == SEntMan.GetNetEntity(fire) && i.UnlinkedAlarm), Is.False);
+            Assert.That(issues.Any(i => i.Entity == SEntMan.GetNetEntity(sensor) && i.Kind == MapValidationIssueKind.Alarm), Is.True);
+
+            lists.UpdateDeviceList(air, [sensor]);
+            issues = validation.Validate(map.MapId, false).Issues;
+            Assert.That(issues.Any(i => i.Entity == SEntMan.GetNetEntity(sensor) && i.Kind == MapValidationIssueKind.Alarm), Is.False);
+            Assert.That(issues.Any(i => i.UnlinkedAlarm), Is.False);
+
+            lists.UpdateDeviceList(fire, []);
+            lists.UpdateDeviceList(air, [air]);
+            issues = validation.Validate(map.MapId, false).Issues;
+            Assert.That(issues.Any(i => i.Entity == SEntMan.GetNetEntity(fire) && i.UnlinkedAlarm), Is.True);
+            Assert.That(issues.Any(i => i.Entity == SEntMan.GetNetEntity(air) && i.UnlinkedAlarm), Is.True);
+            Assert.That(issues.Any(i => i.Entity == SEntMan.GetNetEntity(sensor) && i.Kind == MapValidationIssueKind.Alarm), Is.True);
+        });
+    }
+
+    [Test]
     public async Task ExcessAlarmLinksWarnAtDeviceSpecificThresholds()
     {
         var map = await Pair.CreateTestMap();
@@ -371,7 +413,7 @@ public sealed class MapValidationTest : GameTest
             var firelock = Spawn("FirelockGlass", grid, 0, 0);
             var vent = Spawn("GasVentPump", grid, 1, 0);
             var scrubber = Spawn("GasVentScrubber", grid, 2, 0);
-            var sensor = Spawn("AirSensorFreezer", grid, 3, 0);
+            var sensor = Spawn("AirSensor", grid, 3, 0);
             var air1 = Spawn("AirAlarm", grid, 4, 0);
             var air2 = Spawn("AirAlarm", grid, 5, 0);
             var air3 = Spawn("AirAlarm", grid, 6, 0);
@@ -384,9 +426,9 @@ public sealed class MapValidationTest : GameTest
             lists.UpdateDeviceList(fire1, [firelock]);
             lists.UpdateDeviceList(fire2, [firelock]);
 
-            Assert.That(validation.Validate(map.MapId, false).Issues, Is.Empty);
+            Assert.That(validation.Validate(map.MapId, false).Issues.Where(i => !i.UnlinkedAlarm), Is.Empty);
             lists.UpdateDeviceList(air2, [firelock, vent, scrubber, sensor]);
-            var twoAir = validation.Validate(map.MapId, false).Issues;
+            var twoAir = validation.Validate(map.MapId, false).Issues.Where(i => !i.UnlinkedAlarm).ToList();
             Assert.That(twoAir.Select(i => i.Entity), Is.EquivalentTo(new[]
             {
                 SEntMan.GetNetEntity(vent), SEntMan.GetNetEntity(scrubber), SEntMan.GetNetEntity(sensor),
@@ -416,7 +458,7 @@ public sealed class MapValidationTest : GameTest
             lists.UpdateDeviceList(air2, []);
             lists.UpdateDeviceList(air3, []);
             Assert.That(validation.Validate(map.MapId, false).Issues
-                .Any(i => i.Entity == SEntMan.GetNetEntity(sensor)), Is.False, "Unlinked sensors are not missing-link warnings.");
+                .Any(i => i.Entity == SEntMan.GetNetEntity(sensor) && i.Kind == MapValidationIssueKind.Alarm), Is.True);
         });
     }
 

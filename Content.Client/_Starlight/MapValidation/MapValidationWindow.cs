@@ -2,6 +2,7 @@
 // Merge context: results and teleports use the client MapValidationSystem and shared event types.
 using System.Linq;
 using Content.Shared._Starlight.MapValidation;
+using Content.Shared.Atmos;
 using Content.Shared.Maps;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
@@ -18,12 +19,15 @@ public sealed class MapValidationWindow : DefaultWindow
     private readonly CheckBox _ignoreBasicAirlocks;
     private readonly CheckBox _ignoreMaintenanceAirlocks;
     private readonly CheckBox _ignoreHighSecurityAirlocks;
+    private readonly CheckBox _ignoreSmesBanks;
+    private readonly CheckBox _ignoreDoorFirelocks;
     private readonly OptionButton _doorTile;
     private readonly List<ContentTileDefinition> _doorTiles;
     private readonly RichTextLabel _status;
     private readonly BoxContainer _results;
     private readonly DisposalValidationPanel _disposals;
     private readonly Dictionary<MapValidationIssueKind, (CollapsibleHeading Heading, BoxContainer Content)> _sections = [];
+    private readonly Dictionary<MapValidationIssueKind, ValidationRowSelection<(NetEntity, string, NetEntity?, int)>> _selections = [];
 
     public MapValidationWindow(MapValidationSystem system)
     {
@@ -97,6 +101,9 @@ public sealed class MapValidationWindow : DefaultWindow
         var doorOptions = new BoxContainer { Orientation = BoxContainer.LayoutOrientation.Vertical };
         doorOptions.AddChild(new Label { Text = Loc.GetString("sandbox-map-validations-door-tile-select") });
         doorOptions.AddChild(_doorTile);
+        _ignoreDoorFirelocks = new CheckBox { Text = Loc.GetString("sandbox-map-validations-door-ignore-firelocks") };
+        _ignoreDoorFirelocks.OnToggled += _ => Refresh();
+        doorOptions.AddChild(_ignoreDoorFirelocks);
         CreateResultSection(MapValidationIssueKind.WallTile, "sandbox-map-validations-wall-tiles-heading");
         CreateResultSection(MapValidationIssueKind.DoorTile, "sandbox-map-validations-door-tiles-heading", doorOptions);
         CreateResultSection(MapValidationIssueKind.WindowTile, "sandbox-map-validations-window-tiles-heading");
@@ -107,6 +114,13 @@ public sealed class MapValidationWindow : DefaultWindow
         var duplicateOptions = new RichTextLabel { HorizontalExpand = true };
         duplicateOptions.SetMessage(Loc.GetString("sandbox-map-validations-duplicate-note"));
         CreateResultSection(MapValidationIssueKind.Duplicate, "sandbox-map-validations-duplicate-heading", duplicateOptions);
+        _ignoreSmesBanks = new CheckBox { Text = Loc.GetString("sandbox-map-validations-names-ignore-smes-banks") };
+        _ignoreSmesBanks.OnToggled += _ => Refresh();
+        CreateResultSection(MapValidationIssueKind.DeviceName, "sandbox-map-validations-names-heading", _ignoreSmesBanks);
+        var pipeOptions = new RichTextLabel { HorizontalExpand = true };
+        pipeOptions.SetMessage(Loc.GetString("sandbox-map-validations-pipes-note"));
+        CreateResultSection(MapValidationIssueKind.Pipes, "sandbox-map-validations-pipes-heading", pipeOptions);
+        CreateResultSection(MapValidationIssueKind.Docking, "sandbox-map-validations-docking-heading");
         var sections = new BoxContainer
         {
             Orientation = BoxContainer.LayoutOrientation.Vertical,
@@ -121,9 +135,11 @@ public sealed class MapValidationWindow : DefaultWindow
         Contents.AddChild(root);
 
         _system.ResultsReceived += OnResults;
+        _system.TileFixReceived += OnTileFix;
         OnClose += () =>
         {
             _system.ResultsReceived -= OnResults;
+            _system.TileFixReceived -= OnTileFix;
             _disposals.Shutdown();
         };
         Refresh();
@@ -131,11 +147,31 @@ public sealed class MapValidationWindow : DefaultWindow
 
     private void Refresh()
     {
+        foreach (var selection in _selections.Values)
+            selection.ClearControls();
         foreach (var section in _sections.Values)
             section.Content.RemoveAllChildren();
         _status.SetMessage(Loc.GetString("sandbox-map-validations-loading"));
         _system.Request(_ignoreMaintenance.Pressed, _ignoreExternalAirlocks.Pressed, _ignoreBasicAirlocks.Pressed,
-            _ignoreMaintenanceAirlocks.Pressed, _ignoreHighSecurityAirlocks.Pressed, _doorTiles[_doorTile.SelectedId].ID);
+            _ignoreMaintenanceAirlocks.Pressed, _ignoreHighSecurityAirlocks.Pressed, _doorTiles[_doorTile.SelectedId].ID,
+            _ignoreSmesBanks.Pressed, _ignoreDoorFirelocks.Pressed);
+    }
+
+    private void OnTileFix(MapValidationTileFixResultEvent result)
+    {
+        if (result.Status == MapValidationStatus.Success)
+        {
+            _status.SetMessage(Loc.GetString("sandbox-map-validations-fix-success"));
+            return;
+        }
+
+        _status.SetMessage(Loc.GetString(result.Status switch
+        {
+            MapValidationStatus.NoMap => "sandbox-map-validations-no-map",
+            MapValidationStatus.Denied => "sandbox-map-validations-denied",
+            MapValidationStatus.InvalidTile => "sandbox-map-validations-invalid-tile",
+            _ => "sandbox-map-validations-fix-failed",
+        }));
     }
 
     private void OnResults(MapValidationResultEvent result)
@@ -152,6 +188,8 @@ public sealed class MapValidationWindow : DefaultWindow
             return;
         }
 
+        foreach (var selection in _selections.Values)
+            selection.ClearControls();
         foreach (var section in _sections.Values)
             section.Content.RemoveAllChildren();
         _status.SetMessage(result.IncompleteRooms
@@ -167,11 +205,16 @@ public sealed class MapValidationWindow : DefaultWindow
         AddSection(result.Issues, MapValidationIssueKind.WindowEntity, "sandbox-map-validations-window-entities-heading");
         AddSection(result.Issues, MapValidationIssueKind.Power, "sandbox-map-validations-power-heading");
         AddSection(result.Issues, MapValidationIssueKind.Duplicate, "sandbox-map-validations-duplicate-heading");
+        AddSection(result.Issues, MapValidationIssueKind.DeviceName, "sandbox-map-validations-names-heading");
+        AddSection(result.Issues, MapValidationIssueKind.Pipes, "sandbox-map-validations-pipes-heading");
+        AddSection(result.Issues, MapValidationIssueKind.Docking, "sandbox-map-validations-docking-heading");
     }
 
     private void AddSection(List<MapValidationIssue> issues, MapValidationIssueKind kind, string heading)
     {
         var (title, content) = _sections[kind];
+        var selection = _selections[kind];
+        var occurrences = new Dictionary<(NetEntity, string), int>();
         var count = 0;
         foreach (var issue in issues)
         {
@@ -179,10 +222,13 @@ public sealed class MapValidationWindow : DefaultWindow
                 continue;
 
             count++;
+            var identity = (issue.Entity, issue.Detail);
+            var occurrence = occurrences.GetValueOrDefault(identity);
+            occurrences[identity] = occurrence + 1;
             string text;
             if (kind is MapValidationIssueKind.WallTile or MapValidationIssueKind.DoorTile or MapValidationIssueKind.Power or
-                MapValidationIssueKind.Duplicate or
-                MapValidationIssueKind.WindowTile or MapValidationIssueKind.WindowEntity)
+                MapValidationIssueKind.Duplicate or MapValidationIssueKind.DeviceName or MapValidationIssueKind.Pipes or
+                MapValidationIssueKind.WindowTile or MapValidationIssueKind.WindowEntity or MapValidationIssueKind.Docking)
             {
                 var problem = kind switch
                 {
@@ -191,6 +237,36 @@ public sealed class MapValidationWindow : DefaultWindow
                         ("tile", issue.Detail), ("expected", issue.Expected)),
                     MapValidationIssueKind.WindowEntity => Loc.GetString("sandbox-map-validations-window-entity-problem", ("entity", issue.Detail)),
                     MapValidationIssueKind.Duplicate => Loc.GetString("sandbox-map-validations-duplicate-problem", ("entity", issue.Detail)),
+                    MapValidationIssueKind.Docking => Loc.GetString(issue.DockingIssue switch
+                    {
+                        MapValidationDockingIssue.MissingHighVoltage => "sandbox-map-validations-docking-hv",
+                        MapValidationDockingIssue.MissingQuaternaryGate => "sandbox-map-validations-docking-quaternary-missing",
+                        MapValidationDockingIssue.WrongQuaternaryGate => "sandbox-map-validations-docking-quaternary-wrong",
+                        MapValidationDockingIssue.MissingQuinaryGate => "sandbox-map-validations-docking-quinary-missing",
+                        MapValidationDockingIssue.WrongQuinaryGate => "sandbox-map-validations-docking-quinary-wrong",
+                        MapValidationDockingIssue.ExtraGates => "sandbox-map-validations-docking-extra",
+                        _ => throw new ArgumentOutOfRangeException(nameof(issue.DockingIssue)),
+                    }),
+                    MapValidationIssueKind.Pipes when issue.PipeIssue == MapValidationPipeIssue.MissingConnections =>
+                        Loc.GetString("sandbox-map-validations-pipes-missing-connections",
+                            ("directions", PipeDirectionNames(issue.MissingPipeDirections))),
+                    MapValidationIssueKind.Pipes => Loc.GetString(issue.PipeIssue switch
+                    {
+                        MapValidationPipeIssue.Disconnected => "sandbox-map-validations-pipes-disconnected",
+                        MapValidationPipeIssue.VentOnWaste => "sandbox-map-validations-pipes-vent-waste",
+                        MapValidationPipeIssue.ScrubberOnDistribution => "sandbox-map-validations-pipes-scrubber-distro",
+                        MapValidationPipeIssue.MixedNetwork => "sandbox-map-validations-pipes-mixed",
+                        MapValidationPipeIssue.WrongFreezerVariant => "sandbox-map-validations-pipes-freezer-variant",
+                        _ => throw new ArgumentOutOfRangeException(nameof(issue.PipeIssue)),
+                    }),
+                    MapValidationIssueKind.DeviceName => Loc.GetString(issue.NameIssue switch
+                    {
+                        MapValidationNameIssue.Missing => "sandbox-map-validations-names-missing",
+                        MapValidationNameIssue.Default => "sandbox-map-validations-names-default",
+                        MapValidationNameIssue.Duplicate => "sandbox-map-validations-names-duplicate",
+                        MapValidationNameIssue.DefaultAndDuplicate => "sandbox-map-validations-names-default-duplicate",
+                        _ => throw new ArgumentOutOfRangeException(nameof(issue.NameIssue)),
+                    }, ("name", issue.Detail)),
                     MapValidationIssueKind.Power => Loc.GetString(issue.PowerIssue switch
                     {
                         MapValidationPowerIssue.NoNearbyProvider => "sandbox-map-validations-power-no-provider",
@@ -230,6 +306,18 @@ public sealed class MapValidationWindow : DefaultWindow
                         ("name", issue.Name), ("grid", issue.Grid), ("x", issue.X), ("y", issue.Y),
                         ("air", issue.AirAlarms));
             }
+            else if (issue.AlarmIssue == MapValidationAlarmIssue.AutoModeSpecialDevice)
+            {
+                text = Loc.GetString("sandbox-map-validations-airlock-row",
+                    ("name", issue.Name), ("grid", issue.Grid), ("x", issue.X), ("y", issue.Y),
+                    ("problem", Loc.GetString("sandbox-map-validations-alarm-special-auto")));
+            }
+            else if (issue.UnlinkedAlarm)
+            {
+                text = Loc.GetString("sandbox-map-validations-airlock-row",
+                    ("name", issue.Name), ("grid", issue.Grid), ("x", issue.X), ("y", issue.Y),
+                    ("problem", Loc.GetString("sandbox-map-validations-unlinked-alarm")));
+            }
             else if (issue.Firelock)
             {
                 text = Loc.GetString("sandbox-map-validations-row",
@@ -243,13 +331,27 @@ public sealed class MapValidationWindow : DefaultWindow
             }
 
             var row = new BoxContainer { Orientation = BoxContainer.LayoutOrientation.Horizontal, HorizontalExpand = true };
+            var rowPanel = ValidationRowSelection<(NetEntity, string, NetEntity?, int)>.CreateRow();
+            var rowKey = (issue.Entity, issue.Detail, (NetEntity?) null, occurrence);
+            selection.Restore(rowKey, rowPanel);
             var label = new RichTextLabel { HorizontalExpand = true };
             label.SetMessage(text);
             row.AddChild(label);
             var teleport = new Button { Text = Loc.GetString("sandbox-map-validations-teleport") };
-            teleport.OnPressed += _ => _system.Teleport(issue.Entity);
+            teleport.OnPressed += _ =>
+            {
+                selection.Select(rowKey, rowPanel);
+                _system.Teleport(issue.Entity);
+            };
             row.AddChild(teleport);
-            content.AddChild(row);
+            if (kind is MapValidationIssueKind.WallTile or MapValidationIssueKind.DoorTile)
+            {
+                var fix = new Button { Text = Loc.GetString("sandbox-map-validations-fix") };
+                fix.OnPressed += _ => _system.FixTile(issue);
+                row.AddChild(fix);
+            }
+            rowPanel.AddChild(row);
+            content.AddChild(rowPanel);
 
             foreach (var alarm in issue.LinkedAlarms)
             {
@@ -268,13 +370,21 @@ public sealed class MapValidationWindow : DefaultWindow
                     HorizontalExpand = true,
                     Margin = new Thickness(20, 0, 0, 0),
                 };
+                var alarmPanel = ValidationRowSelection<(NetEntity, string, NetEntity?, int)>.CreateRow();
+                var alarmKey = (issue.Entity, issue.Detail, (NetEntity?) alarm.Entity, occurrence);
+                selection.Restore(alarmKey, alarmPanel);
                 var alarmLabel = new RichTextLabel { HorizontalExpand = true };
                 alarmLabel.SetMessage(alarmText);
                 alarmRow.AddChild(alarmLabel);
                 var alarmTeleport = new Button { Text = Loc.GetString("sandbox-map-validations-teleport") };
-                alarmTeleport.OnPressed += _ => _system.Teleport(alarm.Entity);
+                alarmTeleport.OnPressed += _ =>
+                {
+                    selection.Select(alarmKey, alarmPanel);
+                    _system.Teleport(alarm.Entity);
+                };
                 alarmRow.AddChild(alarmTeleport);
-                content.AddChild(alarmRow);
+                alarmPanel.AddChild(alarmRow);
+                content.AddChild(alarmPanel);
             }
         }
 
@@ -284,11 +394,26 @@ public sealed class MapValidationWindow : DefaultWindow
             content.AddChild(new Label { Text = Loc.GetString("sandbox-map-validations-section-empty") });
     }
 
+    private static string PipeDirectionNames(PipeDirection directions)
+    {
+        var names = new List<string>();
+        if (directions.HasDirection(PipeDirection.North))
+            names.Add(Loc.GetString("sandbox-map-validations-pipes-north"));
+        if (directions.HasDirection(PipeDirection.South))
+            names.Add(Loc.GetString("sandbox-map-validations-pipes-south"));
+        if (directions.HasDirection(PipeDirection.East))
+            names.Add(Loc.GetString("sandbox-map-validations-pipes-east"));
+        if (directions.HasDirection(PipeDirection.West))
+            names.Add(Loc.GetString("sandbox-map-validations-pipes-west"));
+        return string.Join(", ", names);
+    }
+
     private void CreateResultSection(MapValidationIssueKind kind, string title, Control? options = null)
     {
         var heading = new CollapsibleHeading(Loc.GetString(title));
         var content = new BoxContainer { Orientation = BoxContainer.LayoutOrientation.Vertical, HorizontalExpand = true };
         _sections.Add(kind, (heading, content));
+        _selections.Add(kind, new());
         if (options == null)
         {
             _results.AddChild(CreateCollapsible(heading, content));

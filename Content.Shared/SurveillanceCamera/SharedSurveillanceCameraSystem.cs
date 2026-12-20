@@ -7,6 +7,9 @@ namespace Content.Shared.SurveillanceCamera;
 
 public abstract partial class SharedSurveillanceCameraSystem : EntitySystem
 {
+    public (string Name, bool UsesEntityName) GetDisplayName(EntityUid uid, SurveillanceCameraComponent camera)
+        => (camera.UseEntityNameAsCameraId ? MetaData(uid).EntityName : camera.CameraId, camera.UseEntityNameAsCameraId);
+
     public override void Initialize()
     {
         SubscribeLocalEvent<SurveillanceCameraComponent, GetVerbsEvent<AlternativeVerb>>(AddVerbs);

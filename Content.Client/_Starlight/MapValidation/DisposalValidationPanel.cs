@@ -14,6 +14,7 @@ public sealed class DisposalValidationPanel : BoxContainer
     private readonly CheckBox _ignoreToilets;
     private readonly RichTextLabel _status;
     private readonly BoxContainer _lines;
+    private readonly ValidationRowSelection<(NetEntity Grid, string Text, Vector2i Tile, int Line)> _selection = new();
     private List<DisposalGrid> _available = [];
     private NetEntity? _selected;
 
@@ -60,6 +61,7 @@ public sealed class DisposalValidationPanel : BoxContainer
     {
         _grids.Disabled = true;
         _verify.Disabled = true;
+        _selection.ClearControls();
         _lines.RemoveAllChildren();
         _status.SetMessage(Loc.GetString("sandbox-map-validations-loading"));
         _system.RequestDisposalGrids();
@@ -70,6 +72,7 @@ public sealed class DisposalValidationPanel : BoxContainer
         if (_selected is not { } grid || _grids.Disabled)
             return;
 
+        _selection.ClearControls();
         _lines.RemoveAllChildren();
         _status.SetMessage(Loc.GetString("sandbox-map-validations-loading"));
         _system.VerifyDisposals(grid, _ignoreToilets.Pressed);
@@ -124,15 +127,24 @@ public sealed class DisposalValidationPanel : BoxContainer
         }
 
         _status.SetMessage("");
+        _selection.ClearControls();
         _lines.RemoveAllChildren();
+        var occurrences = new Dictionary<string, int>();
         foreach (var line in ev.Lines)
         {
+            var currentLine = occurrences.GetValueOrDefault(line.Text);
+            occurrences[line.Text] = currentLine + 1;
             var text = new RichTextLabel { HorizontalExpand = true };
             text.SetMessage(line.Text, line.IsError ? Color.Red : null);
-            _lines.AddChild(text);
             if (line.Tiles.Count == 0)
+            {
+                _lines.AddChild(text);
                 continue;
+            }
 
+            var rowPanel = ValidationRowSelection<(NetEntity, string, Vector2i, int)>.CreateRow();
+            var row = new BoxContainer { Orientation = LayoutOrientation.Vertical, HorizontalExpand = true };
+            row.AddChild(text);
             var targets = new GridContainer { Columns = 3, HorizontalExpand = true };
             foreach (var tile in line.Tiles)
             {
@@ -140,10 +152,18 @@ public sealed class DisposalValidationPanel : BoxContainer
                 {
                     Text = Loc.GetString("sandbox-map-validations-disposals-teleport", ("x", tile.X), ("y", tile.Y)),
                 };
-                button.OnPressed += _ => _system.TeleportDisposal(ev.Grid, tile);
+                var key = (ev.Grid, line.Text, tile, currentLine);
+                _selection.Restore(key, rowPanel, button);
+                button.OnPressed += _ =>
+                {
+                    _selection.Select(key, rowPanel, button);
+                    _system.TeleportDisposal(ev.Grid, tile);
+                };
                 targets.AddChild(button);
             }
-            _lines.AddChild(targets);
+            row.AddChild(targets);
+            rowPanel.AddChild(row);
+            _lines.AddChild(rowPanel);
         }
     }
 

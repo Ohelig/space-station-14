@@ -18,6 +18,14 @@ public sealed partial class LabelSystem : EntitySystem
 
     public const string ContainerName = "paper_label";
 
+    public string? GetMapLabel(LabelComponent label)
+    {
+        var text = label.CurrentLabel;
+        if (string.IsNullOrEmpty(text))
+            return text;
+        return Loc.TryGetString(text, out var localized) ? localized : text;
+    }
+
     public override void Initialize()
     {
         base.Initialize();

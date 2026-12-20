@@ -773,6 +773,9 @@ internal sealed partial class PowerMonitoringConsoleSystem : SharedPowerMonitori
         }
     }
 
+    public (string Collection, string SourceNode) GetCollectionInfo(PowerMonitoringDeviceComponent device)
+        => (device.CollectionName, device.SourceNode == string.Empty ? device.LoadNode : device.SourceNode);
+
     // Designates a supplied entity as a 'collection master'. Other entities which share this
     // entities collection name and are attached on the same load network are assigned this entity
     // as the master that represents them on the console UI. This way you can have one device

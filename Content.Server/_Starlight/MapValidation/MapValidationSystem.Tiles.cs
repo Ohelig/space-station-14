@@ -11,6 +11,7 @@ using Robust.Shared.Map;
 using Robust.Shared.Map.Components;
 using Robust.Shared.Physics;
 using Robust.Shared.Physics.Collision.Shapes;
+using Robust.Shared.Player;
 using Robust.Shared.Prototypes;
 
 namespace Content.Server._Starlight.MapValidation;
@@ -23,7 +24,60 @@ public sealed partial class MapValidationSystem
     private static readonly ProtoId<TagPrototype> WindowTag = "Window";
     private static readonly ProtoId<TagPrototype> DirectionalWindowTag = "DirectionalWindow";
 
-    private void ValidateStructureTiles(MapId map, ContentTileDefinition doorTile, List<MapValidationIssue> issues)
+    private void OnTileFix(MapValidationTileFixEvent ev, EntitySessionEventArgs args)
+    {
+        var session = args.SenderSession;
+        void Reply(MapValidationStatus status) => RaiseNetworkEvent(new MapValidationTileFixResultEvent(status), session);
+
+        if (!Allowed(session))
+        {
+            Reply(MapValidationStatus.Denied);
+            return;
+        }
+
+        if (session.AttachedEntity is not { } player || Transform(player).MapID == MapId.Nullspace)
+        {
+            Reply(MapValidationStatus.NoMap);
+            return;
+        }
+
+        if (ev.Kind is not (MapValidationIssueKind.WallTile or MapValidationIssueKind.DoorTile) ||
+            !TryGetEntity(ev.Entity, out var entity) || TerminatingOrDeleted(entity.Value) ||
+            !TryGetEntity(ev.Grid, out var grid) || TerminatingOrDeleted(grid.Value) ||
+            !TryComp<MapGridComponent>(grid, out var gridComp) ||
+            Transform(entity.Value).GridUid != grid.Value ||
+            Transform(entity.Value).MapID != Transform(player).MapID ||
+            Transform(grid.Value).MapID != Transform(player).MapID)
+        {
+            Reply(MapValidationStatus.FixFailed);
+            return;
+        }
+
+        if (!_prototypes.TryIndex<ContentTileDefinition>(ev.DoorTile, out var doorTile) || doorTile.Abstract)
+        {
+            Reply(MapValidationStatus.InvalidTile);
+            return;
+        }
+
+        var issues = new List<MapValidationIssue>();
+        ValidateStructureTiles(Transform(player).MapID, doorTile, issues);
+        if (!issues.Any(issue => issue.Entity == ev.Entity && issue.GridEntity == ev.Grid &&
+                                 issue.Kind == ev.Kind && issue.X == ev.Tile.X && issue.Y == ev.Tile.Y &&
+                                 issue.Detail == ev.ActualTile))
+        {
+            Reply(MapValidationStatus.FixFailed);
+            return;
+        }
+
+        var tile = ev.Kind == MapValidationIssueKind.WallTile
+            ? _tileDefinitions[TileWallsCommand.TilePrototypeId].TileId
+            : doorTile.TileId;
+        _map.SetTile(grid.Value, gridComp, ev.Tile, new Tile(tile));
+        Reply(MapValidationStatus.Success);
+    }
+
+    private void ValidateStructureTiles(MapId map, ContentTileDefinition doorTile, List<MapValidationIssue> issues,
+        bool ignoreDoorFirelocks = false)
     {
         var tiles = new Dictionary<(EntityUid Grid, Vector2i Tile), List<EntityUid>>();
         var windows = new List<(EntityUid Uid, EntityUid Grid, Vector2i Tile, string TileId)>();
@@ -54,6 +108,7 @@ public sealed partial class MapValidationSystem
             var isWindow = _tags.HasTag(uid, WindowTag) && !_tags.HasTag(uid, DirectionalWindowTag) &&
                 !diagonal && !HasPartialWindowShape(uid);
             var isDoor = HasComp<DoorComponent>(uid) &&
+                (!ignoreDoorFirelocks || !HasComp<FirelockComponent>(uid)) &&
                 !Inherits(meta.EntityPrototype, "BaseCurtains", curtainPrototypes) &&
                 !Inherits(meta.EntityPrototype, "BaseShutter", shutterPrototypes) &&
                 !Inherits(meta.EntityPrototype, "BaseWindoor", windoorPrototypes);
@@ -113,7 +168,7 @@ public sealed partial class MapValidationSystem
     private MapValidationIssue TileIssue(EntityUid uid, EntityUid grid, Vector2i tile, MapValidationIssueKind kind, string detail,
         string expected = "")
         => new(GetNetEntity(uid), MetaData(uid).EntityName, MetaData(grid).EntityName,
-            tile.X, tile.Y, 0, 0, 0, false, kind, detail: detail, expected: expected);
+            tile.X, tile.Y, 0, 0, 0, false, kind, detail: detail, expected: expected, gridEntity: GetNetEntity(grid));
 
     private bool HasPartialWindowShape(EntityUid uid)
     {

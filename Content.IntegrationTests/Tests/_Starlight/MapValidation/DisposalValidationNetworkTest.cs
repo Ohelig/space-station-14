@@ -7,6 +7,7 @@ using Content.IntegrationTests.Fixtures;
 using Content.Server.Administration.Managers;
 using Content.Server.DeviceNetwork.Systems;
 using Content.Shared._Starlight.MapValidation;
+using Robust.Client.Graphics;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
 using Robust.Shared.GameObjects;
@@ -160,6 +161,39 @@ public sealed class DisposalValidationNetworkTest : GameTest
             Assert.That(ignoreToilets.Pressed, Is.False);
         });
         await ClickControl(section.Heading!);
+        Button firstTarget = default!;
+        Button secondTarget = default!;
+        PanelContainer firstTargetRow = default!;
+        PanelContainer secondTargetRow = default!;
+        await Client.WaitAssertion(() =>
+        {
+            firstTarget = FindControls<Button>(section).First(b => b.Text == "Go to (0, 0)");
+            secondTarget = FindControls<Button>(section).First(b => b.Text == "Go to (1, 0)");
+            firstTargetRow = (PanelContainer) firstTarget.Parent!.Parent!.Parent!;
+            secondTargetRow = (PanelContainer) secondTarget.Parent!.Parent!.Parent!;
+        });
+        await ClickControl(firstTarget);
+        await Client.WaitAssertion(() =>
+        {
+            Assert.That(((StyleBoxFlat) firstTargetRow.PanelOverride!).BackgroundColor, Is.Not.EqualTo(Color.Transparent));
+            Assert.That(firstTarget.Modulate, Is.Not.EqualTo(Color.White));
+        });
+        await ClickControl(secondTarget);
+        await Client.WaitAssertion(() =>
+        {
+            Assert.That(((StyleBoxFlat) firstTargetRow.PanelOverride!).BackgroundColor, Is.EqualTo(Color.Transparent));
+            Assert.That(((StyleBoxFlat) secondTargetRow.PanelOverride!).BackgroundColor, Is.Not.EqualTo(Color.Transparent));
+            Assert.That(firstTarget.Modulate, Is.EqualTo(Color.White));
+        });
+        await ClickControl(FindControls<Button>(section).Single(b => b.Text == "Verify disposals"));
+        await Pair.RunTicksSync(10);
+        await Client.WaitAssertion(() =>
+        {
+            secondTarget = FindControls<Button>(section).First(b => b.Text == "Go to (1, 0)");
+            secondTargetRow = (PanelContainer) secondTarget.Parent!.Parent!.Parent!;
+            Assert.That(((StyleBoxFlat) secondTargetRow.PanelOverride!).BackgroundColor, Is.Not.EqualTo(Color.Transparent));
+            Assert.That(secondTarget.Modulate, Is.Not.EqualTo(Color.White));
+        });
         await ClickControl(ignoreToilets);
         await Pair.RunTicksSync(10);
         Assert.That(result!.Lines.Any(line => line.IsError), Is.False);
@@ -413,7 +447,7 @@ public sealed class DisposalValidationNetworkTest : GameTest
             Assert.That(FindControls<RichTextLabel>(window).Any(label => label.GetMessage()?.Contains("air alarms: 2 (max 1)") == true),
                 Is.True);
             var sections = FindControls<Collapsible>(window).ToList();
-            Assert.That(sections, Has.Count.EqualTo(10));
+            Assert.That(sections, Has.Count.EqualTo(13));
             Assert.That(sections.All(section => !section.BodyVisible), Is.True);
             excessive = sections.Single(section => ((CollapsibleHeading) section.Heading!).Title == "Potentially excessive alarm links (1)");
             disposal = sections.Single(section => ((CollapsibleHeading) section.Heading!).Title == "Disposal network verification");
@@ -455,6 +489,71 @@ public sealed class DisposalValidationNetworkTest : GameTest
             var xform = SEntMan.GetComponent<TransformComponent>(actor);
             Assert.That(Server.System<SharedMapSystem>().CoordinatesToTile(map.Grid, map.Grid.Comp, xform.Coordinates),
                 Is.EqualTo(new Vector2i(2, 0)));
+        });
+
+        PanelContainer firstLinkedRow = default!;
+        PanelContainer secondLinkedRow = default!;
+        await Client.WaitAssertion(() =>
+        {
+            var firstLabel = FindControls<RichTextLabel>(excessive)
+                .Single(item => item.GetMessage()?.Contains(firstAlarm.ToString()) == true);
+            firstLinkedRow = (PanelContainer) firstLabel.Parent!.Parent!;
+            var secondLabel = FindControls<RichTextLabel>(excessive)
+                .Single(item => item.GetMessage()?.Contains(secondAlarm.ToString()) == true);
+            secondLinkedRow = (PanelContainer) secondLabel.Parent!.Parent!;
+            alarmButton = secondLabel.Parent.Children.OfType<Button>().Single();
+            Assert.That(((StyleBoxFlat) firstLinkedRow.PanelOverride!).BackgroundColor, Is.Not.EqualTo(Color.Transparent));
+        });
+        await ClickControl(alarmButton);
+        await Client.WaitAssertion(() =>
+        {
+            Assert.That(((StyleBoxFlat) firstLinkedRow.PanelOverride!).BackgroundColor, Is.EqualTo(Color.Transparent));
+            Assert.That(((StyleBoxFlat) secondLinkedRow.PanelOverride!).BackgroundColor, Is.Not.EqualTo(Color.Transparent));
+        });
+
+        await Server.WaitPost(() =>
+        {
+            var lists = Server.System<DeviceListSystem>();
+            lists.UpdateDeviceList(SEntMan.GetEntity(firstAlarm), []);
+            lists.UpdateDeviceList(SEntMan.GetEntity(secondAlarm), []);
+            lists.UpdateDeviceList(SEntMan.GetEntity(fireAlarm), []);
+        });
+        await Client.WaitPost(() => Client.System<MapValidationSystem>().Request(false, false));
+        await Pair.RunTicksSync(10);
+        Assert.That(result!.Issues.Any(i => i.Entity == sensor && i.Kind == MapValidationIssueKind.Alarm &&
+                                            i.AirAlarms == 0 && !i.UnlinkedAlarm), Is.True);
+        foreach (var alarm in new[] { firstAlarm, secondAlarm, fireAlarm })
+            Assert.That(result.Issues.Any(i => i.Entity == alarm && i.UnlinkedAlarm), Is.True);
+        Collapsible missing = default!;
+        await Client.WaitAssertion(() =>
+        {
+            missing = FindControls<Collapsible>(window)
+                .Single(c => ((CollapsibleHeading) c.Heading!).Title == "Alarm links (4)");
+            Assert.That(FindControls<RichTextLabel>(missing).Count(l => l.GetMessage()?.Contains("no linked devices") == true),
+                Is.EqualTo(3));
+            Assert.That(FindControls<RichTextLabel>(missing).Any(l => l.GetMessage()?.Contains("air alarms: 0") == true), Is.True);
+        });
+        await ClickControl(missing.Heading!);
+        await Client.WaitAssertion(() =>
+        {
+            var label = FindControls<RichTextLabel>(missing)
+                .Single(l => l.GetMessage()?.Contains("fire alarm") == true && l.GetMessage()?.Contains("no linked devices") == true);
+            alarmButton = label.Parent!.Children.OfType<Button>().Single();
+        });
+        await ClickControl(alarmButton);
+        await Pair.RunTicksSync(10);
+        await Server.WaitAssertion(() =>
+        {
+            var xform = SEntMan.GetComponent<TransformComponent>(actor);
+            Assert.That(Server.System<SharedMapSystem>().CoordinatesToTile(map.Grid, map.Grid.Comp, xform.Coordinates),
+                Is.EqualTo(new Vector2i(5, 0)));
+        });
+        await Server.WaitPost(() =>
+        {
+            var lists = Server.System<DeviceListSystem>();
+            lists.UpdateDeviceList(SEntMan.GetEntity(firstAlarm), [sensorUid]);
+            lists.UpdateDeviceList(SEntMan.GetEntity(secondAlarm), [sensorUid]);
+            lists.UpdateDeviceList(SEntMan.GetEntity(fireAlarm), [sensorUid]);
         });
 
         NetEntity mapAlarm = default;

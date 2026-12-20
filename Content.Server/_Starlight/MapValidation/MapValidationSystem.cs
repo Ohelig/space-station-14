@@ -9,13 +9,18 @@ using Content.Server.Atmos.Monitor.Components;
 using Content.Server.Atmos.Piping.Unary.Components;
 using Content.Server.Construction.Commands;
 using Content.Server.DeviceNetwork.Systems;
+using Content.Server.Power.Components;
+using Content.Server.Power.SMES;
 using Content.Server.Sandbox;
 using Content.Shared._Starlight.MapValidation;
 using Content.Shared._Starlight.Zones;
 using Content.Shared.Administration;
+using Content.Shared.Atmos.Components;
 using Content.Shared.DeviceNetwork.Components;
 using Content.Shared.Doors.Components;
+using Content.Shared.Fax.Components;
 using Content.Shared.Maps;
+using Content.Shared.SurveillanceCamera.Components;
 using Content.Shared.Tag;
 using Robust.Server.GameObjects;
 using Robust.Shared.Map;
@@ -47,6 +52,7 @@ public sealed partial class MapValidationSystem : EntitySystem
         base.Initialize();
         SubscribeNetworkEvent<RequestMapValidationEvent>(OnRequest);
         SubscribeNetworkEvent<MapValidationTeleportEvent>(OnTeleport);
+        SubscribeNetworkEvent<MapValidationTileFixEvent>(OnTileFix);
         InitializeDisposalValidation();
     }
 
@@ -81,9 +87,12 @@ public sealed partial class MapValidationSystem : EntitySystem
 
         var (issues, incomplete) = Validate(Transform(player).MapID, ev.IgnoreMaintenance, ev.IgnoreExternalAirlocks,
             ev.IgnoreBasicAirlocks, ev.IgnoreMaintenanceAirlocks, ev.IgnoreHighSecurityAirlocks);
-        ValidateStructureTiles(Transform(player).MapID, doorTile, issues);
+        ValidateStructureTiles(Transform(player).MapID, doorTile, issues, ev.IgnoreDoorFirelocks);
         ValidatePower(Transform(player).MapID, issues);
         ValidateDuplicates(Transform(player).MapID, issues);
+        ValidateDeviceNames(Transform(player).MapID, ev.IgnoreSmesBanks, issues);
+        ValidatePipes(Transform(player).MapID, issues);
+        ValidateDocking(Transform(player).MapID, issues);
         RaiseNetworkEvent(new MapValidationResultEvent(MapValidationStatus.Success, incomplete, issues), args.SenderSession);
     }
 
@@ -95,31 +104,63 @@ public sealed partial class MapValidationSystem : EntitySystem
         bool ignoreMaintenanceAirlocks = false, bool ignoreHighSecurityAirlocks = false)
     {
         var links = new Dictionary<EntityUid, (int Air, int Fire, List<EntityUid>? Alarms)>();
+        var unlinkedAlarms = new HashSet<EntityUid>();
+        var autoModeLinks = new Dictionary<EntityUid, List<EntityUid>>();
+        var specialAtmosPrototypes = new Dictionary<string, bool>();
         var alarms = AllEntityQuery<DeviceListComponent, TransformComponent>();
         while (alarms.MoveNext(out var uid, out var list, out var xform))
         {
             if (xform.MapID != map || !list.IsAllowList)
                 continue;
 
-            var air = HasComp<AirAlarmComponent>(uid);
+            var air = TryComp<AirAlarmComponent>(uid, out var airAlarm);
             var fire = HasComp<FireAlarmComponent>(uid);
             if (!air && !fire)
                 continue;
 
+            var hasDevice = false;
             foreach (var device in _deviceLists.GetAllDevices(uid, list))
             {
+                if (device == uid || TerminatingOrDeleted(device) || !HasComp<DeviceNetworkComponent>(device) ||
+                    Transform(device).MapID != map)
+                    continue;
+
+                hasDevice = true;
                 var count = links.GetValueOrDefault(device);
                 count.Air += air ? 1 : 0;
                 count.Fire += fire ? 1 : 0;
                 count.Alarms ??= [];
                 count.Alarms.Add(uid);
                 links[device] = count;
+                if (air && airAlarm!.AutoMode && HasSpecialAtmosSettings(device, specialAtmosPrototypes))
+                {
+                    if (!autoModeLinks.TryGetValue(device, out var linked))
+                        autoModeLinks[device] = linked = [];
+                    linked.Add(uid);
+                }
             }
+
+            if (!hasDevice)
+                unlinkedAlarms.Add(uid);
         }
 
         var ready = new Dictionary<EntityUid, bool>();
         var incomplete = false;
         var issues = new List<MapValidationIssue>();
+        MapValidationAlarmLink AlarmLink(EntityUid alarm)
+        {
+            var alarmXform = Transform(alarm);
+            string? alarmGrid = null;
+            Vector2i? alarmTile = null;
+            if (alarmXform.GridUid is { } gridUid && TryComp<MapGridComponent>(gridUid, out var alarmGridComp))
+            {
+                alarmGrid = MetaData(gridUid).EntityName;
+                alarmTile = _map.TileIndicesFor(gridUid, alarmGridComp, alarmXform.Coordinates);
+            }
+            return new MapValidationAlarmLink(GetNetEntity(alarm), MetaData(alarm).EntityName,
+                alarmGrid, alarmTile, HasComp<AirAlarmComponent>(alarm), HasComp<FireAlarmComponent>(alarm));
+        }
+
         var devices = AllEntityQuery<TransformComponent, MetaDataComponent>();
         while (devices.MoveNext(out var uid, out var xform, out var meta))
         {
@@ -130,36 +171,37 @@ public sealed partial class MapValidationSystem : EntitySystem
             var firelock = HasComp<FirelockComponent>(uid);
             var vent = HasComp<GasVentPumpComponent>(uid) || HasComp<GasVentScrubberComponent>(uid);
             var sensor = _tags.HasTag(uid, AirSensorTag);
-            if (!firelock && !vent && !sensor)
+            var unlinkedAlarm = unlinkedAlarms.Contains(uid);
+            if (!firelock && !vent && !sensor && !unlinkedAlarm)
                 continue;
 
             var tile = _map.TileIndicesFor(grid, gridComp, xform.Coordinates);
             var requiredFire = firelock ? 2 : 0;
             var count = links.GetValueOrDefault(uid);
-            if (count.Alarms is { } linked && (count.Air > (firelock ? 2 : 1) || (firelock && count.Fire > 2)))
+            if ((firelock || vent || sensor) && count.Alarms is { } linked &&
+                (count.Air > (firelock ? 2 : 1) || (firelock && count.Fire > 2)))
             {
                 var alarmLinks = new List<MapValidationAlarmLink>(linked.Count);
                 foreach (var alarm in linked)
-                {
-                    var alarmXform = Transform(alarm);
-                    string? alarmGrid = null;
-                    Vector2i? alarmTile = null;
-                    if (alarmXform.GridUid is { } gridUid && TryComp<MapGridComponent>(gridUid, out var alarmGridComp))
-                    {
-                        alarmGrid = MetaData(gridUid).EntityName;
-                        alarmTile = _map.TileIndicesFor(gridUid, alarmGridComp, alarmXform.Coordinates);
-                    }
-
-                    alarmLinks.Add(new MapValidationAlarmLink(GetNetEntity(alarm), MetaData(alarm).EntityName,
-                        alarmGrid, alarmTile, HasComp<AirAlarmComponent>(alarm), HasComp<FireAlarmComponent>(alarm)));
-                }
+                    alarmLinks.Add(AlarmLink(alarm));
 
                 issues.Add(new MapValidationIssue(GetNetEntity(uid), meta.EntityName, MetaData(grid).EntityName,
                     tile.X, tile.Y, count.Air, count.Fire, requiredFire, firelock, MapValidationIssueKind.ExcessAlarmLinks,
                     linkedAlarms: alarmLinks));
             }
 
-            if (!firelock && !vent)
+            if (autoModeLinks.TryGetValue(uid, out var autoAlarms))
+            {
+                var alarmLinks = new List<MapValidationAlarmLink>(autoAlarms.Count);
+                foreach (var alarm in autoAlarms)
+                    alarmLinks.Add(AlarmLink(alarm));
+                issues.Add(new MapValidationIssue(GetNetEntity(uid), meta.EntityName, MetaData(grid).EntityName,
+                    tile.X, tile.Y, 0, 0, 0, false, linkedAlarms: alarmLinks,
+                    detail: "auto-mode", alarmIssue: MapValidationAlarmIssue.AutoModeSpecialDevice));
+            }
+
+            var requiresAirAlarm = firelock || vent || (sensor && !HasComp<GasPipeSensorComponent>(uid));
+            if (!requiresAirAlarm && !unlinkedAlarm)
                 continue;
 
             if (ignoreMaintenance)
@@ -173,6 +215,15 @@ public sealed partial class MapValidationSystem : EntitySystem
                         requiredFire = 1;
                 }
             }
+
+            if (unlinkedAlarm)
+            {
+                issues.Add(new MapValidationIssue(GetNetEntity(uid), meta.EntityName, MetaData(grid).EntityName,
+                    tile.X, tile.Y, 0, 0, 0, false, unlinkedAlarm: true));
+            }
+
+            if (!requiresAirAlarm)
+                continue;
 
             if (count.Air >= 1 && count.Fire >= requiredFire)
                 continue;
@@ -327,6 +378,10 @@ public sealed partial class MapValidationSystem : EntitySystem
              !HasComp<DoorComponent>(target) && !_tags.HasTag(target.Value, TileWallsCommand.WallTag) &&
              !_tags.HasTag(target.Value, WindowTag) && !HasComp<GasVentPumpComponent>(target) &&
              !HasComp<GasVentScrubberComponent>(target) && !_tags.HasTag(target.Value, AirSensorTag) &&
+             !HasComp<GasPipeSensorComponent>(target) &&
+             !HasComp<SurveillanceCameraComponent>(target) && !HasComp<FaxMachineComponent>(target) &&
+             !HasComp<ApcComponent>(target) && !HasComp<SmesComponent>(target) &&
+             !Inherits(MetaData(target.Value).EntityPrototype, "CoreSubstation", new Dictionary<string, bool>()) &&
              !HasComp<AirAlarmComponent>(target) && !HasComp<FireAlarmComponent>(target)) ||
             Transform(player).MapID == MapId.Nullspace ||
             Transform(player).MapID != Transform(target.Value).MapID ||
