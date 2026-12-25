@@ -42,7 +42,7 @@ public sealed class MisplacedItemValidationTest : GameTest
                 var light = Spawn(lights[i], tile);
                 var camera = Spawn("SurveillanceCameraEngineering", tile);
                 Rotate(light, directions[i]);
-                Rotate(camera, directions[i]);
+                Rotate(camera, directions[i].GetOpposite());
                 doorMounted.Add(light);
                 doorMounted.Add(camera);
             }
@@ -50,6 +50,8 @@ public sealed class MisplacedItemValidationTest : GameTest
             Spawn("WallSolid", new Vector2i(2, 8));
             var supported = Spawn("PoweredSmallLightEmpty", new Vector2i(3, 8));
             Rotate(supported, Direction.East);
+            var supportedCamera = Spawn("SurveillanceCameraEngineering", new Vector2i(3, 8));
+            Rotate(supportedCamera, Direction.West);
             Spawn("Airlock", new Vector2i(5, 8));
             Spawn("WallSolid", new Vector2i(7, 8));
             var doorInFront = Spawn("Poweredlight", new Vector2i(6, 8));
@@ -61,6 +63,8 @@ public sealed class MisplacedItemValidationTest : GameTest
             Spawn("WallSolid", new Vector2i(11, 8));
             var wrongWay = Spawn("Poweredlight", new Vector2i(10, 8));
             Rotate(wrongWay, Direction.East);
+            var wrongWayCamera = Spawn("SurveillanceCameraEngineering", new Vector2i(10, 8));
+            Rotate(wrongWayCamera, Direction.West);
             Spawn("WallSolid", new Vector2i(13, 8));
             Spawn("WallSolid", new Vector2i(14, 8));
             var inside = Spawn("SmallLight", new Vector2i(14, 8));
@@ -79,7 +83,7 @@ public sealed class MisplacedItemValidationTest : GameTest
             maps.SetTile(rotated, rotated, new Vector2i(1, 0), map.Tile.Tile);
             Spawn("Airlock", new Vector2i(0, 0), rotated);
             var rotatedCamera = Spawn("SurveillanceCameraEngineering", new Vector2i(1, 0), rotated);
-            Rotate(rotatedCamera, Direction.East);
+            Rotate(rotatedCamera, Direction.West);
             doorMounted.Add(rotatedCamera);
 
             maps.CreateMap(out var otherMap);
@@ -94,12 +98,80 @@ public sealed class MisplacedItemValidationTest : GameTest
 
             foreach (var uid in doorMounted)
                 Assert.That(Issue(uid), Is.EqualTo(MapValidationPlacementIssue.Door), $"entity {uid}");
-            foreach (var uid in new[] { wrongWay, floatingCamera, floatingStrobe })
+            foreach (var uid in new[] { wrongWay, wrongWayCamera, floatingCamera, floatingStrobe })
                 Assert.That(Issue(uid), Is.EqualTo(MapValidationPlacementIssue.NoSupport), $"entity {uid}");
             Assert.That(Issue(inside), Is.EqualTo(MapValidationPlacementIssue.InsideWall));
-            foreach (var uid in new[] { supported, doorInFront, doorOnSameTile, windowMounted, floor, post, otherMapLight })
+            foreach (var uid in new[] { supported, supportedCamera, doorInFront, doorOnSameTile, windowMounted, floor, post, otherMapLight })
                 Assert.That(Issue(uid), Is.Null, $"entity {uid}");
-            Assert.That(issues, Has.Count.EqualTo(13));
+            Assert.That(issues, Has.Count.EqualTo(14));
+        });
+    }
+
+    [Test]
+    public async Task ShuttersAndCurtainsRequireWallOrWindowBehindFixtures()
+    {
+        var map = await Pair.CreateTestMap(false);
+        await Server.WaitAssertion(() =>
+        {
+            var maps = Server.System<SharedMapSystem>();
+            for (var x = 0; x < 24; x++)
+            for (var y = 0; y < 2; y++)
+                maps.SetTile(map.Grid, map.Grid.Comp, new Vector2i(x, y), map.Tile.Tile);
+
+            EntityUid Spawn(EntProtoId prototype, Vector2i tile)
+            {
+                var uid = SEntMan.SpawnAttachedTo(prototype, maps.GridTileToLocal(map.Grid, map.Grid.Comp, tile));
+                var xform = SEntMan.GetComponent<TransformComponent>(uid);
+                if (!xform.Anchored)
+                    Server.System<SharedTransformSystem>().AnchorEntity((uid, xform));
+                Assert.That(xform.Anchored, Is.True, $"{prototype} at {tile}");
+                return uid;
+            }
+
+            var fixtures = new List<EntityUid>();
+            EntProtoId[] overlays = ["ShuttersNormal", "HospitalCurtains"];
+            for (var i = 0; i < 8; i++)
+            {
+                var surface = new Vector2i(i * 3, 0);
+                var overlay = overlays[i % 2];
+                if (i < 4)
+                {
+                    if (i < 2)
+                    {
+                        Spawn(overlay, surface);
+                        Spawn("WallSolid", surface);
+                    }
+                    else
+                    {
+                        Spawn("Window", surface);
+                        Spawn(overlay, surface);
+                    }
+                }
+                else if (i < 6)
+                    Spawn(overlay, surface);
+                else
+                {
+                    Spawn("WallSolid", surface);
+                    if (i == 6)
+                        Spawn("Airlock", surface);
+                    Spawn(overlay, surface);
+                    if (i == 7)
+                        Spawn("Airlock", surface);
+                }
+
+                var fixture = Spawn("Poweredlight", surface + Vector2i.Right);
+                Server.System<SharedTransformSystem>().SetLocalRotation(fixture, Direction.East.ToAngle());
+                fixtures.Add(fixture);
+            }
+
+            var issues = new List<MapValidationIssue>();
+            Server.System<MapValidationSystem>().ValidateMisplacedItems(map.MapId, issues);
+            foreach (var uid in fixtures.Take(4))
+                Assert.That(issues.Any(i => i.Entity == SEntMan.GetNetEntity(uid)), Is.False, $"entity {uid}");
+            foreach (var uid in fixtures.Skip(4))
+                Assert.That(issues.Single(i => i.Entity == SEntMan.GetNetEntity(uid)).PlacementIssue,
+                    Is.EqualTo(MapValidationPlacementIssue.Door), $"entity {uid}");
+            Assert.That(issues, Has.Count.EqualTo(4));
         });
     }
 

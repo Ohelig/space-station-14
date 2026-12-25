@@ -150,7 +150,7 @@ public sealed class DeviceNameValidationNetworkTest : GameTest
             Spawn("Airlock", 0);
             var cameraEntity = Spawn("SurveillanceCameraEngineering", 1);
             var lightEntity = Spawn("EmergencyLight", 1);
-            Server.System<SharedTransformSystem>().SetLocalRotation(cameraEntity, Direction.East.ToAngle());
+            Server.System<SharedTransformSystem>().SetLocalRotation(cameraEntity, Direction.West.ToAngle());
             Server.System<SharedTransformSystem>().SetLocalRotation(lightEntity, Direction.East.ToAngle());
             camera = SEntMan.GetNetEntity(cameraEntity);
             light = SEntMan.GetNetEntity(lightEntity);

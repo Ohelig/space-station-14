@@ -1,5 +1,5 @@
 // oheligs-mapping-tricks: fork-owned validation of wall-mounted cameras and light fixtures.
-// Merge context: fixture families include always-powered variants without PoweredLight; direction follows wall mounts.
+// Merge context: fixture families include always-powered variants without PoweredLight; cameras face opposite their direction.
 using Content.Server.Construction.Commands;
 using Content.Server.Light.Components;
 using Content.Shared._Starlight.MapValidation;
@@ -47,7 +47,9 @@ public sealed partial class MapValidationSystem
     /// </summary>
     public void ValidateMisplacedItems(MapId map, List<MapValidationIssue> issues)
     {
-        var surfaces = new Dictionary<(EntityUid Grid, Vector2i Tile), (bool Wall, EntityUid? Door)>();
+        var surfaces = new Dictionary<(EntityUid Grid, Vector2i Tile), (bool Wall, EntityUid? Door, EntityUid? Overlay)>();
+        var shutters = new Dictionary<string, bool>();
+        var curtains = new Dictionary<string, bool>();
         var structures = AllEntityQuery<TransformComponent, MetaDataComponent>();
         while (structures.MoveNext(out var uid, out var xform, out var meta))
         {
@@ -63,7 +65,11 @@ public sealed partial class MapValidationSystem
             var tile = _map.TileIndicesFor(grid, gridComp, xform.Coordinates);
             var key = (grid, tile);
             var existing = surfaces.GetValueOrDefault(key);
-            surfaces[key] = (existing.Wall || wall, door ? uid : existing.Door);
+            var overlay = door && (Inherits(meta.EntityPrototype, "BaseShutter", shutters) ||
+                                   Inherits(meta.EntityPrototype, "BaseCurtains", curtains));
+            surfaces[key] = (existing.Wall || wall,
+                door && !overlay ? uid : existing.Door,
+                overlay ? uid : existing.Overlay);
         }
 
         var fixturePrototypes = new Dictionary<string, bool>();
@@ -81,11 +87,13 @@ public sealed partial class MapValidationSystem
             var direction = _transform.GetWorldRotation(xform) - _transform.GetWorldRotation(grid);
             if (TryComp<WallMountComponent>(uid, out var mount))
                 direction += mount.Direction;
-            var behind = tile - direction.GetCardinalDir().ToIntVec();
+            var offset = direction.GetCardinalDir().ToIntVec();
+            var behind = HasComp<SurveillanceCameraComponent>(uid) ? tile + offset : tile - offset;
             var support = surfaces.GetValueOrDefault((grid, behind));
+            var door = support.Door ?? (support.Wall ? null : support.Overlay);
             var inside = surfaces.GetValueOrDefault((grid, tile)).Wall;
             var reason = inside ? MapValidationPlacementIssue.InsideWall
-                : support.Door != null ? MapValidationPlacementIssue.Door
+                : door != null ? MapValidationPlacementIssue.Door
                 : !support.Wall ? MapValidationPlacementIssue.NoSupport
                 : (MapValidationPlacementIssue?) null;
             if (reason == null)
@@ -93,7 +101,7 @@ public sealed partial class MapValidationSystem
 
             issues.Add(new MapValidationIssue(GetNetEntity(uid), meta.EntityName, MetaData(grid).EntityName,
                 tile.X, tile.Y, 0, 0, 0, false, MapValidationIssueKind.MisplacedItem,
-                detail: support.Door is { } door ? MetaData(door).EntityName : "",
+                detail: door is { } doorUid ? MetaData(doorUid).EntityName : "",
                 placementIssue: reason.Value));
         }
     }
