@@ -176,6 +176,140 @@ public sealed class MisplacedItemValidationTest : GameTest
     }
 
     [Test]
+    public async Task IgnoresWirelessCamerasAndOnAirSigns()
+    {
+        var map = await Pair.CreateTestMap(false);
+        await Server.WaitAssertion(() =>
+        {
+            var maps = Server.System<SharedMapSystem>();
+            for (var x = 0; x < 12; x++)
+                maps.SetTile(map.Grid, map.Grid.Comp, new Vector2i(x, 0), map.Tile.Tile);
+
+            EntityUid Spawn(EntProtoId prototype, int x) =>
+                SEntMan.SpawnAttachedTo(prototype, new EntityCoordinates(map.Grid, x + 0.5f, 0.5f));
+
+            var wirelessAnchored = Spawn("SurveillanceWirelessCameraAnchoredEntertainment", 0);
+            var wirelessMovable = Spawn("SurveillanceWirelessCameraMovableEntertainment", 1);
+            var wirelessHandheld = Spawn("SurveillanceWirelessCameraHandheld", 2);
+            var onAir = Spawn("OnAirSignLights", 3);
+            var onAirOff = Spawn("OnAirSignLightsOff", 4);
+            var camera = Spawn("SurveillanceCameraEngineering", 5);
+            var light = Spawn("Poweredlight", 6);
+            var otherSign = Spawn("BarSignLights", 7);
+            Spawn("Airlock", 8);
+            var wirelessOnDoor = Spawn("SurveillanceWirelessCameraAnchoredConstructed", 9);
+            var onAirOnDoor = Spawn("OnAirSignLightsOff", 9);
+            Server.System<SharedTransformSystem>().SetLocalRotation(wirelessOnDoor, Direction.West.ToAngle());
+            Server.System<SharedTransformSystem>().SetLocalRotation(onAirOnDoor, Direction.East.ToAngle());
+            Spawn("WallSolid", 11);
+            var wirelessInsideWall = Spawn("SurveillanceWirelessCameraMovableConstructed", 11);
+            var onAirInsideWall = Spawn("OnAirSignLights", 11);
+
+            var issues = new List<MapValidationIssue>();
+            Server.System<MapValidationSystem>().ValidateMisplacedItems(map.MapId, issues);
+            foreach (var uid in new[] { wirelessAnchored, wirelessMovable, wirelessHandheld, onAir, onAirOff,
+                         wirelessOnDoor, onAirOnDoor, wirelessInsideWall, onAirInsideWall })
+                Assert.That(issues.Any(i => i.Entity == SEntMan.GetNetEntity(uid)), Is.False, $"entity {uid}");
+            foreach (var uid in new[] { camera, light, otherSign })
+                Assert.That(issues.Single(i => i.Entity == SEntMan.GetNetEntity(uid)).PlacementIssue,
+                    Is.EqualTo(MapValidationPlacementIssue.NoSupport), $"entity {uid}");
+        });
+    }
+
+    [Test]
+    public async Task DirectionalWindowsOnlyOverlapFixturesOnTheSameSide()
+    {
+        var map = await Pair.CreateTestMap(false);
+        await Server.WaitAssertion(() =>
+        {
+            var maps = Server.System<SharedMapSystem>();
+            for (var x = 0; x < 24; x++)
+            for (var y = 0; y < 8; y++)
+                maps.SetTile(map.Grid, map.Grid.Comp, new Vector2i(x, y), map.Tile.Tile);
+
+            EntityUid Spawn(EntProtoId prototype, Vector2i tile, EntityUid? grid = null) =>
+                SEntMan.SpawnAttachedTo(prototype, new EntityCoordinates(grid ?? map.Grid, tile.X + 0.5f, tile.Y + 0.5f));
+            void Rotate(EntityUid uid, Direction direction) =>
+                Server.System<SharedTransformSystem>().SetLocalRotation(uid, direction.ToAngle());
+
+            var overlapping = new List<EntityUid>();
+            var separate = new List<EntityUid>();
+            var sides = new[] { Direction.South, Direction.East, Direction.North, Direction.West };
+            for (var i = 0; i < sides.Length; i++)
+            {
+                var tile = new Vector2i(3 + 5 * i, 4);
+                var side = sides[i];
+                var otherSide = side.GetClockwise90Degrees();
+                Spawn("WallSolid", tile + side.ToIntVec());
+                Spawn("WallSolid", tile + otherSide.ToIntVec());
+                var window = Spawn("WindowDirectional", tile);
+                Rotate(window, side);
+                var light = Spawn("Poweredlight", tile);
+                Rotate(light, side.GetOpposite());
+                var camera = Spawn("SurveillanceCameraEngineering", tile);
+                Rotate(camera, side);
+                overlapping.Add(light);
+                overlapping.Add(camera);
+                var otherLight = Spawn("SmallLight", tile);
+                Rotate(otherLight, otherSide.GetOpposite());
+                var otherCamera = Spawn("SurveillanceCameraEngineering", tile);
+                Rotate(otherCamera, otherSide);
+                separate.Add(otherLight);
+                separate.Add(otherCamera);
+            }
+
+            var fullTile = new Vector2i(3, 1);
+            Spawn("WallSolid", fullTile + Vector2i.Up);
+            Spawn("Window", fullTile);
+            var partial = Spawn("WindowDirectional", fullTile);
+            Rotate(partial, Direction.East);
+            var fullWindowLight = Spawn("Poweredlight", fullTile);
+            Rotate(fullWindowLight, Direction.South);
+            overlapping.Add(fullWindowLight);
+
+            var rotated = maps.CreateGridEntity(map.MapId);
+            Server.System<SharedTransformSystem>().SetLocalRotation(rotated, Direction.East.ToAngle());
+            for (var x = 0; x <= 2; x++)
+            for (var y = 0; y <= 2; y++)
+                maps.SetTile(rotated, rotated, new Vector2i(x, y), map.Tile.Tile);
+            var rotatedTile = new Vector2i(1, 1);
+            Spawn("WallSolid", rotatedTile + Vector2i.Up, rotated);
+            Spawn("WallSolid", rotatedTile + Vector2i.Left, rotated);
+            var rotatedWindow = Spawn("WindowDirectional", rotatedTile, rotated);
+            Rotate(rotatedWindow, Direction.North);
+            var rotatedLight = Spawn("EmergencyLight", rotatedTile, rotated);
+            Rotate(rotatedLight, Direction.South);
+            overlapping.Add(rotatedLight);
+            var rotatedOtherLight = Spawn("SmallLight", rotatedTile, rotated);
+            Rotate(rotatedOtherLight, Direction.East);
+            separate.Add(rotatedOtherLight);
+
+            var corner = new Vector2i(22, 2);
+            Spawn("WallSolid", corner + Vector2i.Up);
+            Spawn("WallSolid", corner + Vector2i.Right);
+            var northWindow = Spawn("WindowDirectional", corner);
+            var eastWindow = Spawn("WindowDirectional", corner);
+            Rotate(northWindow, Direction.North);
+            Rotate(eastWindow, Direction.East);
+            var northLight = Spawn("SmallLight", corner);
+            var eastLight = Spawn("SmallLight", corner);
+            Rotate(northLight, Direction.South);
+            Rotate(eastLight, Direction.West);
+            overlapping.Add(northLight);
+            overlapping.Add(eastLight);
+
+            var issues = new List<MapValidationIssue>();
+            Server.System<MapValidationSystem>().ValidateMisplacedItems(map.MapId, issues);
+            foreach (var uid in overlapping)
+                Assert.That(issues.Single(i => i.Entity == SEntMan.GetNetEntity(uid)).PlacementIssue,
+                    Is.EqualTo(MapValidationPlacementIssue.InsideWall), $"entity {uid}");
+            foreach (var uid in separate)
+                Assert.That(issues.Any(i => i.Entity == SEntMan.GetNetEntity(uid)), Is.False, $"entity {uid}");
+            Assert.That(issues, Has.Count.EqualTo(overlapping.Count));
+        });
+    }
+
+    [Test]
     public async Task FloatingFixturesAreCheckedEvenWhenThereAreNoDoorsOrWalls()
     {
         var map = await Pair.CreateTestMap(false);

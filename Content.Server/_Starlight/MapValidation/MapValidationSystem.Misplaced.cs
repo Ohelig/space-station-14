@@ -1,6 +1,7 @@
 // oheligs-mapping-tricks: fork-owned validation of wall-mounted cameras and light fixtures.
-// Merge context: fixture families include always-powered variants without PoweredLight; cameras face opposite their direction.
+// Merge context: cameras face opposite their direction; directional windows occupy only one tile edge.
 using Content.Server.Construction.Commands;
+using Content.Server.DeviceNetwork.Components;
 using Content.Server.Light.Components;
 using Content.Shared._Starlight.MapValidation;
 using Content.Shared.Doors.Components;
@@ -9,6 +10,7 @@ using Content.Shared.SurveillanceCamera.Components;
 using Content.Shared.Wall;
 using Robust.Shared.Map;
 using Robust.Shared.Map.Components;
+using Robust.Shared.Maths;
 using Robust.Shared.Prototypes;
 
 namespace Content.Server._Starlight.MapValidation;
@@ -48,6 +50,8 @@ public sealed partial class MapValidationSystem
     public void ValidateMisplacedItems(MapId map, List<MapValidationIssue> issues)
     {
         var surfaces = new Dictionary<(EntityUid Grid, Vector2i Tile), (bool Wall, EntityUid? Door, EntityUid? Overlay)>();
+        var fullWalls = new HashSet<(EntityUid Grid, Vector2i Tile)>();
+        var directionalWindows = new HashSet<(EntityUid Grid, Vector2i Tile, Direction Side)>();
         var shutters = new Dictionary<string, bool>();
         var curtains = new Dictionary<string, bool>();
         var structures = AllEntityQuery<TransformComponent, MetaDataComponent>();
@@ -64,6 +68,14 @@ public sealed partial class MapValidationSystem
 
             var tile = _map.TileIndicesFor(grid, gridComp, xform.Coordinates);
             var key = (grid, tile);
+            if (wall && _tags.HasTag(uid, DirectionalWindowTag))
+            {
+                var windowRotation = _transform.GetWorldRotation(xform) - _transform.GetWorldRotation(grid);
+                directionalWindows.Add((grid, tile, windowRotation.GetCardinalDir()));
+            }
+            else if (wall)
+                fullWalls.Add(key);
+
             var existing = surfaces.GetValueOrDefault(key);
             var overlay = door && (Inherits(meta.EntityPrototype, "BaseShutter", shutters) ||
                                    Inherits(meta.EntityPrototype, "BaseCurtains", curtains));
@@ -73,6 +85,7 @@ public sealed partial class MapValidationSystem
         }
 
         var fixturePrototypes = new Dictionary<string, bool>();
+        var onAirSigns = new Dictionary<string, bool>();
         var query = AllEntityQuery<TransformComponent, MetaDataComponent>();
         while (query.MoveNext(out var uid, out var xform, out var meta))
         {
@@ -80,18 +93,24 @@ public sealed partial class MapValidationSystem
                 !TryComp<MapGridComponent>(grid, out var gridComp))
                 continue;
 
-            if (!IsMisplacedItem(uid, fixturePrototypes) || _containers.IsEntityOrParentInContainer(uid, meta, xform))
+            var camera = HasComp<SurveillanceCameraComponent>(uid);
+            if (camera && HasComp<WirelessNetworkComponent>(uid) ||
+                !IsMisplacedItem(uid, fixturePrototypes) ||
+                Inherits(meta.EntityPrototype, "OnAirSignLights", onAirSigns) ||
+                _containers.IsEntityOrParentInContainer(uid, meta, xform))
                 continue;
 
             var tile = _map.TileIndicesFor(grid, gridComp, xform.Coordinates);
             var direction = _transform.GetWorldRotation(xform) - _transform.GetWorldRotation(grid);
             if (TryComp<WallMountComponent>(uid, out var mount))
                 direction += mount.Direction;
-            var offset = direction.GetCardinalDir().ToIntVec();
-            var behind = HasComp<SurveillanceCameraComponent>(uid) ? tile + offset : tile - offset;
+            var side = direction.GetCardinalDir();
+            if (!camera)
+                side = side.GetOpposite();
+            var behind = tile + side.ToIntVec();
             var support = surfaces.GetValueOrDefault((grid, behind));
             var door = support.Door ?? (support.Wall ? null : support.Overlay);
-            var inside = surfaces.GetValueOrDefault((grid, tile)).Wall;
+            var inside = fullWalls.Contains((grid, tile)) || directionalWindows.Contains((grid, tile, side));
             var reason = inside ? MapValidationPlacementIssue.InsideWall
                 : door != null ? MapValidationPlacementIssue.Door
                 : !support.Wall ? MapValidationPlacementIssue.NoSupport
