@@ -1,6 +1,6 @@
 // oheligs-mapping-tricks-start: fork-owned sandbox map validation.
 // Merge context: orchestrates alarm and firelock checks plus the tiles, power, duplicate, name,
-// pipes, docking, atmosphere, and disposal partials. Keep shared events, authorized teleports and
+// pipes, docking, misplaced items, atmosphere, and disposal partials. Keep shared events, authorized teleports and
 // tile fixes aligned with the client, sandbox permissions, zones, and upstream device prototypes.
 using System.Numerics;
 using Content.Server._Starlight.Zones;
@@ -19,6 +19,7 @@ using Content.Shared.Atmos.Components;
 using Content.Shared.DeviceNetwork.Components;
 using Content.Shared.Doors.Components;
 using Content.Shared.Fax.Components;
+using Content.Shared.Holopad;
 using Content.Shared.Maps;
 using Content.Shared.SurveillanceCamera.Components;
 using Content.Shared.Tag;
@@ -90,6 +91,7 @@ public sealed partial class MapValidationSystem : EntitySystem
         ValidateStructureTiles(Transform(player).MapID, doorTile, issues, ev.IgnoreDoorFirelocks);
         ValidatePower(Transform(player).MapID, issues);
         ValidateDuplicates(Transform(player).MapID, issues);
+        ValidateMisplacedItems(Transform(player).MapID, issues);
         ValidateDeviceNames(Transform(player).MapID, ev.IgnoreSmesBanks, issues);
         ValidatePipes(Transform(player).MapID, issues);
         ValidateDocking(Transform(player).MapID, issues);
@@ -380,6 +382,7 @@ public sealed partial class MapValidationSystem : EntitySystem
              !HasComp<GasVentScrubberComponent>(target) && !_tags.HasTag(target.Value, AirSensorTag) &&
              !HasComp<GasPipeSensorComponent>(target) &&
              !HasComp<SurveillanceCameraComponent>(target) && !HasComp<FaxMachineComponent>(target) &&
+             !HasComp<HolopadComponent>(target) && !IsMisplacedItem(target.Value) &&
              !HasComp<ApcComponent>(target) && !HasComp<SmesComponent>(target) &&
              !Inherits(MetaData(target.Value).EntityPrototype, "CoreSubstation", new Dictionary<string, bool>()) &&
              !HasComp<AirAlarmComponent>(target) && !HasComp<FireAlarmComponent>(target)) ||

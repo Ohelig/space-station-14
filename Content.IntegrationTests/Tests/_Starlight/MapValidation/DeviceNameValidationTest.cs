@@ -108,6 +108,53 @@ public sealed class DeviceNameValidationTest : GameTest
     }
 
     [Test]
+    public async Task HolopadNamesUseLabelsAndFallBackToEntityNames()
+    {
+        var map = await Pair.CreateTestMap(false);
+        await Server.WaitAssertion(() =>
+        {
+            var maps = Server.System<SharedMapSystem>();
+            var other = maps.CreateGridEntity(map.MapId);
+            for (var x = 0; x < 8; x++)
+            {
+                maps.SetTile(map.Grid, map.Grid.Comp, new Vector2i(x, 0), map.Tile.Tile);
+                maps.SetTile(other, other, new Vector2i(x, 0), map.Tile.Tile);
+            }
+
+            EntityUid Spawn(EntProtoId prototype, int x, EntityUid? grid = null) =>
+                SEntMan.SpawnAttachedTo(prototype, new EntityCoordinates(grid ?? map.Grid, x + 0.5f, 0.5f));
+
+            var defaultPad = Spawn("Holopad", 0);
+            var defaultAgain = Spawn("Holopad", 1);
+            var labelled = Spawn("HolopadGeneralTools", 2);
+            var duplicate = Spawn("Holopad", 3);
+            Server.System<LabelSystem>().Label(duplicate, $" {Loc.GetString("holopad-general-tools").ToUpperInvariant()} ");
+            var unique = Spawn("HolopadGeneralCryosleep", 4);
+            var emptyLabel = Spawn("Holopad", 5);
+            Server.System<MetaDataSystem>().SetEntityName(emptyLabel, "Unique pad");
+            Server.System<LabelSystem>().Label(emptyLabel, "");
+            var blank = Spawn("Holopad", 6);
+            Server.System<MetaDataSystem>().SetEntityName(blank, " ");
+            var foreign = Spawn("HolopadGeneralTools", 2, other);
+
+            var issues = new List<MapValidationIssue>();
+            Server.System<MapValidationSystem>().ValidateDeviceNames(map.MapId, false, issues);
+            MapValidationIssue? Issue(EntityUid entity) =>
+                issues.SingleOrDefault(i => i.Entity == SEntMan.GetNetEntity(entity));
+
+            Assert.That(Issue(defaultPad)?.NameIssue, Is.EqualTo(MapValidationNameIssue.DefaultAndDuplicate));
+            Assert.That(Issue(defaultAgain)?.NameIssue, Is.EqualTo(MapValidationNameIssue.DefaultAndDuplicate));
+            Assert.That(Issue(labelled)?.NameIssue, Is.EqualTo(MapValidationNameIssue.Duplicate));
+            Assert.That(Issue(labelled)?.Detail, Is.EqualTo(Loc.GetString("holopad-general-tools")));
+            Assert.That(Issue(duplicate)?.NameIssue, Is.EqualTo(MapValidationNameIssue.Duplicate));
+            Assert.That(Issue(blank)?.NameIssue, Is.EqualTo(MapValidationNameIssue.Missing));
+            Assert.That(Issue(unique), Is.Null);
+            Assert.That(Issue(emptyLabel), Is.Null);
+            Assert.That(Issue(foreign), Is.Null);
+        });
+    }
+
+    [Test]
     public async Task FireAlarmNamesAreValidatedPerGridAndDeviceKind()
     {
         var map = await Pair.CreateTestMap(false);

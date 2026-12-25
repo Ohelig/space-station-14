@@ -1,5 +1,5 @@
 // oheligs-mapping-tricks: fork-owned validation of UI-visible device names before map initialization.
-// Merge context: camera, fax, label, and power-monitor helpers expose the same names used by their UIs.
+// Merge context: camera, fax, holopad label, and power-monitor helpers expose the names used by their UIs.
 using System.Linq;
 using Content.Server.Atmos.Monitor.Components;
 using Content.Server.Power.Components;
@@ -8,6 +8,7 @@ using Content.Server.Power.SMES;
 using Content.Shared._Starlight.MapValidation;
 using Content.Shared.Atmos.Components;
 using Content.Shared.Fax.Components;
+using Content.Shared.Holopad;
 using Content.Shared.Labels.Components;
 using Content.Shared.Labels.EntitySystems;
 using Content.Shared.NodeContainer;
@@ -34,6 +35,7 @@ public sealed partial class MapValidationSystem
         Substation,
         Smes,
         GasPipeSensor,
+        Holopad,
     }
 
     /// <summary>
@@ -84,6 +86,13 @@ public sealed partial class MapValidationSystem
             {
                 kind = NamedDeviceKind.GasPipeSensor;
                 if (TryComp<LabelComponent>(uid, out var label) && _labels.GetMapLabel(label) is { } labelName)
+                    name = labelName;
+            }
+            else if (HasComp<HolopadComponent>(uid))
+            {
+                kind = NamedDeviceKind.Holopad;
+                if (TryComp<LabelComponent>(uid, out var label) &&
+                    _labels.GetMapLabel(label) is { Length: > 0 } labelName)
                     name = labelName;
             }
             else

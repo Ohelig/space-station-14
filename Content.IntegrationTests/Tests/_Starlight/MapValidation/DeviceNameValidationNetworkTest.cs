@@ -125,6 +125,107 @@ public sealed class DeviceNameValidationNetworkTest : GameTest
         await Client.WaitPost(window.Close);
     }
 
+    [Test]
+    public async Task MisplacedItemsAndHolopadsAppearAndTeleport()
+    {
+        var map = await Pair.CreateTestMap();
+        var session = Pair.Player!;
+        EntityUid actor = default;
+        NetEntity camera = default;
+        NetEntity light = default;
+        NetEntity floating = default;
+        NetEntity holopad = default;
+        NetEntity labelledPad = default;
+        NetEntity duplicatePad = default;
+        await Server.WaitAssertion(() =>
+        {
+            Server.ResolveDependency<IAdminManager>().PromoteHost(session);
+            var maps = Server.System<SharedMapSystem>();
+            for (var x = 0; x < 5; x++)
+                maps.SetTile(map.Grid, map.Grid.Comp, new Vector2i(x, 0), map.Tile.Tile);
+
+            EntityUid Spawn(string prototype, int x) =>
+                SEntMan.SpawnAttachedTo(prototype, maps.GridTileToLocal(map.Grid, map.Grid.Comp, new Vector2i(x, 0)));
+
+            Spawn("Airlock", 0);
+            var cameraEntity = Spawn("SurveillanceCameraEngineering", 1);
+            var lightEntity = Spawn("EmergencyLight", 1);
+            Server.System<SharedTransformSystem>().SetLocalRotation(cameraEntity, Direction.East.ToAngle());
+            Server.System<SharedTransformSystem>().SetLocalRotation(lightEntity, Direction.East.ToAngle());
+            camera = SEntMan.GetNetEntity(cameraEntity);
+            light = SEntMan.GetNetEntity(lightEntity);
+            floating = SEntMan.GetNetEntity(Spawn("AlwaysPoweredStrobeLight", 3));
+            var pad = Spawn("Holopad", 2);
+            Server.System<SharedTransformSystem>().Unanchor(pad);
+            Assert.That(SEntMan.GetComponent<TransformComponent>(pad).Anchored, Is.False);
+            holopad = SEntMan.GetNetEntity(pad);
+            labelledPad = SEntMan.GetNetEntity(Spawn("HolopadGeneralTools", 2));
+            duplicatePad = SEntMan.GetNetEntity(Spawn("HolopadGeneralTools", 3));
+            actor = Spawn("AdminObserver", 4);
+            Assert.That(Server.PlayerMan.SetAttachedEntity(session, actor), Is.True);
+        });
+
+        MapValidationResultEvent? result = null;
+        MapValidationWindow window = default!;
+        await Client.WaitPost(() =>
+        {
+            var system = Client.System<MapValidationSystem>();
+            system.ResultsReceived += ev => result = ev;
+            window = new MapValidationWindow(system);
+            window.OpenCentered();
+        });
+        await Pair.RunTicksSync(10);
+        Assert.That(result?.Status, Is.EqualTo(MapValidationStatus.Success));
+        Assert.That(result!.Issues.Where(i => i.Kind == MapValidationIssueKind.MisplacedItem).Select(i => i.Entity),
+            Is.EquivalentTo(new[] { camera, light, floating }));
+        Assert.That(result.Issues.Single(i => i.Entity == holopad && i.Kind == MapValidationIssueKind.DeviceName).NameIssue,
+            Is.EqualTo(MapValidationNameIssue.Default));
+        foreach (var pad in new[] { labelledPad, duplicatePad })
+            Assert.That(result.Issues.Single(i => i.Entity == pad && i.Kind == MapValidationIssueKind.DeviceName).NameIssue,
+                Is.EqualTo(MapValidationNameIssue.Duplicate));
+
+        Collapsible misplaced = default!;
+        Collapsible names = default!;
+        await Client.WaitAssertion(() =>
+        {
+            misplaced = FindControls<Collapsible>(window)
+                .Single(c => ((CollapsibleHeading) c.Heading!).Title == "Misplaced Items (3)");
+            names = FindControls<Collapsible>(window)
+                .Single(c => ((CollapsibleHeading) c.Heading!).Title.StartsWith("Device Names ("));
+        });
+        await ClickControl(misplaced.Heading!);
+        Button lightTeleport = default!;
+        await Client.WaitAssertion(() =>
+        {
+            var label = FindControls<RichTextLabel>(misplaced)
+                .Single(l => l.GetMessage()?.Contains("emergency light") == true);
+            Assert.That(label.GetMessage(), Does.Contain("mounted on"));
+            Assert.That(FindControls<RichTextLabel>(misplaced).Any(l =>
+                l.GetMessage()?.Contains("no wall-like surface behind this fixture") == true), Is.True);
+            lightTeleport = label.Parent!.Children.OfType<Button>().Single();
+        });
+        await ClickControl(lightTeleport);
+        await Pair.RunTicksSync(10);
+        await Server.WaitAssertion(() =>
+            Assert.That(Server.System<SharedMapSystem>().CoordinatesToTile(map.Grid, map.Grid.Comp,
+                SEntMan.GetComponent<TransformComponent>(actor).Coordinates), Is.EqualTo(new Vector2i(1, 0))));
+
+        await ClickControl(names.Heading!);
+        Button padTeleport = default!;
+        await Client.WaitAssertion(() =>
+        {
+            var label = FindControls<RichTextLabel>(names)
+                .Single(l => l.GetMessage()?.Contains("default name: holopad") == true);
+            padTeleport = label.Parent!.Children.OfType<Button>().Single();
+        });
+        await ClickControl(padTeleport);
+        await Pair.RunTicksSync(10);
+        await Server.WaitAssertion(() =>
+            Assert.That(Server.System<SharedMapSystem>().CoordinatesToTile(map.Grid, map.Grid.Comp,
+                SEntMan.GetComponent<TransformComponent>(actor).Coordinates), Is.EqualTo(new Vector2i(2, 0))));
+        await Client.WaitPost(window.Close);
+    }
+
     private async Task ClickControl(Control control)
     {
         var position = new ScreenCoordinates(control.GlobalPixelPosition + control.PixelSize / 2, control.Window?.Id ?? default);

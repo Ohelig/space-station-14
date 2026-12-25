@@ -114,6 +114,7 @@ public sealed class MapValidationWindow : DefaultWindow
         var duplicateOptions = new RichTextLabel { HorizontalExpand = true };
         duplicateOptions.SetMessage(Loc.GetString("sandbox-map-validations-duplicate-note"));
         CreateResultSection(MapValidationIssueKind.Duplicate, "sandbox-map-validations-duplicate-heading", duplicateOptions);
+        CreateResultSection(MapValidationIssueKind.MisplacedItem, "sandbox-map-validations-misplaced-heading");
         _ignoreSmesBanks = new CheckBox { Text = Loc.GetString("sandbox-map-validations-names-ignore-smes-banks") };
         _ignoreSmesBanks.OnToggled += _ => Refresh();
         CreateResultSection(MapValidationIssueKind.DeviceName, "sandbox-map-validations-names-heading", _ignoreSmesBanks);
@@ -205,6 +206,7 @@ public sealed class MapValidationWindow : DefaultWindow
         AddSection(result.Issues, MapValidationIssueKind.WindowEntity, "sandbox-map-validations-window-entities-heading");
         AddSection(result.Issues, MapValidationIssueKind.Power, "sandbox-map-validations-power-heading");
         AddSection(result.Issues, MapValidationIssueKind.Duplicate, "sandbox-map-validations-duplicate-heading");
+        AddSection(result.Issues, MapValidationIssueKind.MisplacedItem, "sandbox-map-validations-misplaced-heading");
         AddSection(result.Issues, MapValidationIssueKind.DeviceName, "sandbox-map-validations-names-heading");
         AddSection(result.Issues, MapValidationIssueKind.Pipes, "sandbox-map-validations-pipes-heading");
         AddSection(result.Issues, MapValidationIssueKind.Docking, "sandbox-map-validations-docking-heading");
@@ -228,7 +230,8 @@ public sealed class MapValidationWindow : DefaultWindow
             string text;
             if (kind is MapValidationIssueKind.WallTile or MapValidationIssueKind.DoorTile or MapValidationIssueKind.Power or
                 MapValidationIssueKind.Duplicate or MapValidationIssueKind.DeviceName or MapValidationIssueKind.Pipes or
-                MapValidationIssueKind.WindowTile or MapValidationIssueKind.WindowEntity or MapValidationIssueKind.Docking)
+                MapValidationIssueKind.WindowTile or MapValidationIssueKind.WindowEntity or MapValidationIssueKind.Docking or
+                MapValidationIssueKind.MisplacedItem)
             {
                 var problem = kind switch
                 {
@@ -237,6 +240,13 @@ public sealed class MapValidationWindow : DefaultWindow
                         ("tile", issue.Detail), ("expected", issue.Expected)),
                     MapValidationIssueKind.WindowEntity => Loc.GetString("sandbox-map-validations-window-entity-problem", ("entity", issue.Detail)),
                     MapValidationIssueKind.Duplicate => Loc.GetString("sandbox-map-validations-duplicate-problem", ("entity", issue.Detail)),
+                    MapValidationIssueKind.MisplacedItem => Loc.GetString(issue.PlacementIssue switch
+                    {
+                        MapValidationPlacementIssue.Door => "sandbox-map-validations-misplaced-door",
+                        MapValidationPlacementIssue.NoSupport => "sandbox-map-validations-misplaced-floating",
+                        MapValidationPlacementIssue.InsideWall => "sandbox-map-validations-misplaced-inside",
+                        _ => throw new ArgumentOutOfRangeException(nameof(issue.PlacementIssue)),
+                    }, ("entity", issue.Detail)),
                     MapValidationIssueKind.Docking => Loc.GetString(issue.DockingIssue switch
                     {
                         MapValidationDockingIssue.MissingHighVoltage => "sandbox-map-validations-docking-hv",

@@ -69,6 +69,7 @@ public enum MapValidationIssueKind : byte
     DeviceName,
     Pipes,
     Docking,
+    MisplacedItem,
 }
 
 [Serializable, NetSerializable]
@@ -98,6 +99,14 @@ public enum MapValidationAlarmIssue : byte
 {
     None,
     AutoModeSpecialDevice,
+}
+
+[Serializable, NetSerializable]
+public enum MapValidationPlacementIssue : byte
+{
+    Door,
+    NoSupport,
+    InsideWall,
 }
 
 [Serializable, NetSerializable]
@@ -145,7 +154,8 @@ public sealed class MapValidationIssue(
     MapValidationPipeIssue pipeIssue = default,
     MapValidationAlarmIssue alarmIssue = default,
     PipeDirection missingPipeDirections = PipeDirection.None,
-    MapValidationDockingIssue dockingIssue = default)
+    MapValidationDockingIssue dockingIssue = default,
+    MapValidationPlacementIssue placementIssue = default)
 {
     public NetEntity Entity = entity;
     public string Name = name;
@@ -173,6 +183,7 @@ public sealed class MapValidationIssue(
     public MapValidationAlarmIssue AlarmIssue = alarmIssue;
     public PipeDirection MissingPipeDirections = missingPipeDirections;
     public MapValidationDockingIssue DockingIssue = dockingIssue;
+    public MapValidationPlacementIssue PlacementIssue = placementIssue;
 }
 
 [Serializable, NetSerializable]
