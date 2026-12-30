@@ -1,5 +1,6 @@
 // oheligs-mapping-tricks: fork-owned validation of overlapping anchored entities and allowed combinations.
 // Merge context: cable type access is provided by CableSystem.
+using System;
 using System.Linq;
 using System.Numerics;
 using Content.Server.Construction;
@@ -29,10 +30,11 @@ public sealed partial class MapValidationSystem
     /// </summary>
     public void ValidateDuplicates(MapId map, List<MapValidationIssue> issues)
     {
-        var positions = new Dictionary<(EntityUid Grid, Vector2 Position, Angle Rotation), List<EntityUid>>();
+        var positions = new Dictionary<(EntityUid Grid, Vector2 Position), List<(EntityUid Entity, Angle Rotation)>>();
         var pipePrototypes = new Dictionary<string, bool>();
         var ovenPrototypes = new Dictionary<string, bool>();
         var stovePrototypes = new Dictionary<string, bool>();
+        var posterPrototypes = new Dictionary<string, bool>();
         var ancestors = new Dictionary<string, HashSet<string>>();
 
         HashSet<string> ConcreteAncestors(EntityPrototype prototype)
@@ -51,13 +53,21 @@ public sealed partial class MapValidationSystem
 
         bool SameKind(EntityUid first, EntityUid second)
         {
+            var firstPoster = IsPosterOrSpawner(first);
+            var secondPoster = IsPosterOrSpawner(second);
+            if (firstPoster || secondPoster)
+            {
+                var other = firstPoster ? second : first;
+                return !_tags.HasTag(other, TileWallsCommand.WallTag) && !_tags.HasTag(other, WindowTag);
+            }
+
+            var firstPrototype = MetaData(first).EntityPrototype;
+            var secondPrototype = MetaData(second).EntityPrototype;
             var firstCable = TryComp<CableComponent>(first, out var cable1);
             var secondCable = TryComp<CableComponent>(second, out var cable2);
             if (firstCable || secondCable)
                 return cable1 != null && cable2 != null && _cables.GetCableType(cable1) == _cables.GetCableType(cable2);
 
-            var firstPrototype = MetaData(first).EntityPrototype;
-            var secondPrototype = MetaData(second).EntityPrototype;
             if ((Inherits(firstPrototype, "KitchenOven", ovenPrototypes) &&
                  Inherits(secondPrototype, "KitchenStove", stovePrototypes)) ||
                 (Inherits(firstPrototype, "KitchenStove", stovePrototypes) &&
@@ -111,29 +121,42 @@ public sealed partial class MapValidationSystem
             return graph != null && graph == _construction.GetCurrentGraph(second);
         }
 
+        bool IsPosterOrSpawner(EntityUid entity)
+        {
+            var prototype = MetaData(entity).EntityPrototype;
+            return Inherits(prototype, "PosterBase", posterPrototypes) ||
+                   prototype?.ID.StartsWith("RandomPoster", StringComparison.Ordinal) == true;
+        }
+
         var entities = AllEntityQuery<TransformComponent, MetaDataComponent>();
         while (entities.MoveNext(out var uid, out var xform, out var meta))
         {
-            if (!xform.Anchored || xform.MapID != map || xform.GridUid is not { } grid ||
+            var poster = Inherits(meta.EntityPrototype, "PosterBase", posterPrototypes) ||
+                         meta.EntityPrototype?.ID.StartsWith("RandomPoster", StringComparison.Ordinal) == true;
+            if ((!xform.Anchored && !poster) || xform.MapID != map || xform.GridUid is not { } grid ||
                 !TryComp<MapGridComponent>(grid, out var gridComp) ||
                 _containers.IsEntityOrParentInContainer(uid, meta, xform))
                 continue;
 
             var position = _map.LocalToGrid(grid, gridComp, xform.Coordinates);
-            var key = (grid, position, _transform.GetWorldRotation(xform).Reduced());
+            var rotation = _transform.GetWorldRotation(xform).Reduced();
+            var key = (grid, position);
             if (!positions.TryGetValue(key, out var previous))
                 positions[key] = previous = [];
 
             foreach (var other in previous)
             {
-                if (!SameKind(other, uid))
+                if (other.Rotation != rotation && !poster && !IsPosterOrSpawner(other.Entity))
+                    continue;
+
+                if (!SameKind(other.Entity, uid))
                     continue;
 
                 var tile = _map.TileIndicesFor(grid, gridComp, xform.Coordinates);
-                issues.Add(TileIssue(uid, grid, tile, MapValidationIssueKind.Duplicate, MetaData(other).EntityName));
+                issues.Add(TileIssue(uid, grid, tile, MapValidationIssueKind.Duplicate, MetaData(other.Entity).EntityName));
                 break;
             }
-            previous.Add(uid);
+            previous.Add((uid, rotation));
         }
     }
 }

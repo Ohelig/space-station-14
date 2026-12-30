@@ -56,6 +56,44 @@ public sealed class DuplicateValidationTest : GameTest
     }
 
     [Test]
+    public async Task PostersAndPosterSpawnersWarnOnOverlapsExceptWallsAndWindows()
+    {
+        var map = await Pair.CreateTestMap(false);
+        await Server.WaitAssertion(() =>
+        {
+            var maps = Server.System<SharedMapSystem>();
+            for (var x = 0; x < 4; x++)
+                maps.SetTile(map.Grid, map.Grid.Comp, new Vector2i(x, 0), map.Tile.Tile);
+
+            EntityUid Spawn(EntProtoId prototype, int x, bool anchor = true)
+            {
+                var entity = SEntMan.SpawnAttachedTo(prototype,
+                    maps.GridTileToLocal(map.Grid, map.Grid.Comp, new Vector2i(x, 0)));
+                var xform = SEntMan.GetComponent<TransformComponent>(entity);
+                if (anchor && !xform.Anchored)
+                    Server.System<SharedTransformSystem>().AnchorEntity((entity, xform));
+                return entity;
+            }
+
+            Spawn("PosterLegitNanotrasenLogo", 0, anchor: false);
+            Spawn("APCBasic", 0);
+            Spawn("RandomPosterAny", 1);
+            Spawn("ATM", 1);
+            Spawn("PosterMapMetaRight", 2, anchor: false);
+            Spawn("WallSolid", 2);
+            Spawn("PosterMapMetaRight", 3, anchor: false);
+            Spawn("Window", 3);
+
+            var issues = new List<MapValidationIssue>();
+            Server.System<MapValidationSystem>().ValidateDuplicates(map.MapId, issues);
+
+            Assert.That(issues.Any(i => i.Kind == MapValidationIssueKind.Duplicate && i.X == 0), Is.True);
+            Assert.That(issues.Any(i => i.Kind == MapValidationIssueKind.Duplicate && i.X == 1), Is.True);
+            Assert.That(issues.Any(i => i.Kind == MapValidationIssueKind.Duplicate && i.X is 2 or 3), Is.False);
+        });
+    }
+
+    [Test]
     public async Task FindsCoincidentKindsButPreservesDifferentNetworksAndRotations()
     {
         var map = await Pair.CreateTestMap(false);
